@@ -62,9 +62,11 @@ async function viaFetch(url, options) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeout);
   try {
+    const isNative = !!window.Capacitor?.isNativePlatform?.();
+    const fetchHeaders = isNative ? headersFor(options.headers) : { Accept: '*/*', ...(options.headers || {}) };
     const res = await fetch(url, {
       method: 'GET',
-      headers: headersFor(options.headers),
+      headers: fetchHeaders,
       signal: controller.signal,
       cache: 'no-store',
       redirect: 'follow',

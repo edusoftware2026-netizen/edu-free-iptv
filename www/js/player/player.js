@@ -356,6 +356,9 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
       }
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
         try { hls.recoverMediaError(); return; } catch (_) {}
+        toast('Códec 1080p/4K (HEVC/AC-3) no soportado por el navegador. Ábrelo en VLC o en la APK Android.', 'warn', 4500);
+        emit('error', { message: 'Códec incompatible con el navegador (usa VLC o la app Android)' });
+        return;
       }
       emit('error', { message: 'No se pudo reproducir el canal (Web)' });
     });

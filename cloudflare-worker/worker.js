@@ -4,7 +4,7 @@
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
+  'Access-Control-Allow-Headers': '*',
   'Cache-Control': 'no-store',
 };
 
@@ -172,9 +172,12 @@ export default {
         return json({ ok: false, error: 'URL inválida' }, 400);
       }
       try {
+        const reqHeaders = { 'User-Agent': 'EDU-IPTV-PRO/1.0', Accept: '*/*' };
+        const range = request.headers.get('Range');
+        if (range) reqHeaders['Range'] = range;
         const upstream = await fetch(target, {
           method: 'GET',
-          headers: { 'User-Agent': 'EDU-IPTV-PRO/1.0', Accept: '*/*' },
+          headers: reqHeaders,
           redirect: 'follow',
         });
         const ct = upstream.headers.get('content-type') || 'text/plain; charset=utf-8';
@@ -192,12 +195,16 @@ export default {
             headers: { 'Content-Type': ct, ...CORS_HEADERS },
           });
         }
+        const respHeaders = { 'Content-Type': ct, ...CORS_HEADERS };
+        const cr = upstream.headers.get('content-range');
+        const ar = upstream.headers.get('accept-ranges');
+        const cl = upstream.headers.get('content-length');
+        if (cr) respHeaders['Content-Range'] = cr;
+        if (ar) respHeaders['Accept-Ranges'] = ar;
+        if (cl) respHeaders['Content-Length'] = cl;
         return new Response(upstream.body, {
           status: upstream.status,
-          headers: {
-            'Content-Type': ct,
-            ...CORS_HEADERS,
-          },
+          headers: respHeaders,
         });
       } catch (err) {
         return json({ ok: false, error: err?.message || 'Error de proxy' }, 502);
