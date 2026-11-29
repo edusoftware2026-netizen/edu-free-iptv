@@ -15,7 +15,15 @@ import { navigate } from '../core/router.js';
 import { Focus } from '../core/focus.js';
 import { icon, modal, toast, confirmDialog } from './dom.js';
 import { escapeAttr, escapeHtml, uid } from '../core/util.js';
-import { startRemoteServer, stopRemoteServer } from '../core/remote.js';
+import {
+  startRemoteServer,
+  stopRemoteServer,
+  getCloudRelayUrl,
+  setCloudRelayUrl,
+  createCloudSession,
+  pollCloudSession,
+  applyRemotePayload,
+} from '../core/remote.js';
 import { renderQrSvg } from '../core/qr.js';
 
 const STORAGE_COUNTRIES_KEY = 'free_iptv_selected_countries';
@@ -1074,31 +1082,68 @@ export function openLegalModal(initialTab = 'terms') {
 }
 
 export async function openRemoteControlModal() {
-  let info = null;
+  let localInfo = null;
+  let localError = '';
   try {
-    info = await startRemoteServer();
+    localInfo = await startRemoteServer();
   } catch (err) {
-    toast(err?.message || 'No se pudo iniciar el control móvil', 'error', 3000);
-    return;
+    localError = err?.message || 'Control local disponible solo en la app Android.';
   }
 
-  const qrSvg = renderQrSvg(info.url, 196);
-  const body = `
-    <div style="display:grid;gap:14px;justify-items:center;text-align:center">
-      <p style="font-size:0.88rem;color:var(--text-2);line-height:1.45;margin:0">
-        Escanea este QR con tu <strong>iPhone o Android</strong> (en el mismo Wi-Fi) para pegar listas M3U/Xtream y usar el control remoto desde el celular.
+  let pollTimer = 0;
+  let activeTab = 'local';
+  const stopPolling = () => {
+    if (pollTimer) {
+      clearInterval(pollTimer);
+      pollTimer = 0;
+    }
+  };
+
+  const localQr = localInfo ? renderQrSvg(localInfo.url, 220) : '';
+  const localHtml = localInfo ? `
+    <div style="display:grid;gap:12px;justify-items:center;text-align:center">
+      <p style="font-size:0.86rem;color:var(--text-2);line-height:1.4;margin:0">
+        Escanea con tu <strong>iPhone o Android</strong> en el <strong>mismo Wi-Fi</strong> para cargar listas y controlar el TV.
       </p>
-      <div style="padding:10px;background:#fff;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,0.35)">
-        ${qrSvg || '<div style="color:#05050a;padding:16px">Usa la dirección de abajo</div>'}
+      <div style="padding:8px;background:#ffffff;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,0.45);display:inline-block">
+        ${localQr || '<div style="color:#05050a;padding:16px">Usa la dirección de abajo</div>'}
       </div>
       <div style="background:rgba(255,255,255,0.04);border:1px solid var(--line);border-radius:12px;padding:10px 14px;width:100%">
-        <div style="font-size:0.75rem;color:var(--muted);margin-bottom:4px">Dirección local</div>
-        <div style="font-family:var(--mono);font-size:0.92rem;color:var(--accent);word-break:break-all">${escapeHtml(info.url)}</div>
-        <div style="font-size:0.8rem;color:var(--text-2);margin-top:6px">PIN de acceso: <strong style="color:var(--accent)">${escapeHtml(info.token)}</strong></div>
+        <div style="font-size:0.74rem;color:var(--muted);margin-bottom:3px">Dirección local · PIN <strong style="color:var(--accent)">${escapeHtml(localInfo.token)}</strong></div>
+        <div style="font-family:var(--mono);font-size:0.86rem;color:var(--accent);word-break:break-all">${escapeHtml(localInfo.url)}</div>
       </div>
-      <p style="font-size:0.76rem;color:var(--muted);margin:0">
-        Puedes cerrar esta ventana; el control seguirá activo mientras la app esté abierta.
+    </div>
+  ` : `<div style="padding:20px;color:var(--warn);font-size:0.88rem">${escapeHtml(localError)}</div>`;
+
+  const savedRelay = getCloudRelayUrl();
+  const cloudHtml = `
+    <div style="display:grid;gap:12px;justify-items:center;text-align:center">
+      <p style="font-size:0.84rem;color:var(--text-2);line-height:1.4;margin:0">
+        Para enviar listas desde <strong>otro país o ciudad</strong> vía Cloudflare. Comparte el QR o el código por WhatsApp.
       </p>
+      <div id="cloud-qr-box" style="min-height:190px;display:grid;place-items:center">
+        <span style="color:var(--muted);font-size:0.85rem">${savedRelay ? 'Generando código...' : 'Ingresa la URL de tu Cloudflare Worker abajo'}</span>
+      </div>
+      <div id="cloud-code-box" style="display:none;background:rgba(255,255,255,0.04);border:1px solid var(--line);border-radius:12px;padding:10px 14px;width:100%">
+        <div style="font-size:0.74rem;color:var(--muted)">Código temporal (expira en 10 min)</div>
+        <div id="cloud-code-val" style="font-family:var(--mono);font-size:1.35rem;font-weight:800;letter-spacing:0.18em;color:var(--accent);margin-top:2px"></div>
+        <div id="cloud-status" style="font-size:0.75rem;color:var(--muted);margin-top:4px">Esperando lista desde Internet...</div>
+      </div>
+      <div style="display:flex;gap:8px;width:100%">
+        <input id="cloud-worker-url" class="input input--compact" data-focusable type="url" placeholder="https://edu-iptv-relay.tu-usuario.workers.dev" value="${escapeAttr(savedRelay)}" style="font-size:0.8rem">
+        <button type="button" class="btn btn--ghost btn--sm" id="cloud-connect-btn" data-focusable>Generar</button>
+      </div>
+    </div>
+  `;
+
+  const body = `
+    <div style="display:grid;gap:14px">
+      <div class="region-tabs" role="tablist" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;overflow:visible">
+        <button type="button" class="region-tab is-active" data-focusable data-rtab="local" role="tab" style="justify-content:center;font-size:0.88rem;padding:10px 12px;color:#f4f7fb">${icon('wifi', 'icon icon--sm')} QR Local (Wi-Fi)</button>
+        <button type="button" class="region-tab" data-focusable data-rtab="cloud" role="tab" style="justify-content:center;font-size:0.88rem;padding:10px 12px;color:#f4f7fb">${icon('play', 'icon icon--sm')} QR a Distancia</button>
+      </div>
+      <div id="rtab-local">${localHtml}</div>
+      <div id="rtab-cloud" class="hidden">${cloudHtml}</div>
     </div>
   `;
 
@@ -1107,20 +1152,86 @@ export async function openRemoteControlModal() {
     body,
     wide: false,
     footer: `
-      <button type="button" class="btn btn--ghost" data-focusable data-remote-stop>Apagar</button>
+      <button type="button" class="btn btn--ghost" data-focusable data-remote-stop>Apagar local</button>
       <button type="button" class="btn btn--primary" data-focusable data-cancel>Listo</button>
     `,
   });
 
   if (!m) return;
+
+  const qrBox = m.root.querySelector('#cloud-qr-box');
+  const codeBox = m.root.querySelector('#cloud-code-box');
+  const codeVal = m.root.querySelector('#cloud-code-val');
+  const statusEl = m.root.querySelector('#cloud-status');
+  const urlInput = m.root.querySelector('#cloud-worker-url');
+
+  async function startCloudQr() {
+    stopPolling();
+    const base = setCloudRelayUrl(urlInput?.value || '');
+    if (!base) {
+      if (qrBox) qrBox.innerHTML = `<span style="color:var(--warn);font-size:0.84rem">Ingresa la URL de tu Cloudflare Worker y pulsa Generar.</span>`;
+      if (codeBox) codeBox.style.display = 'none';
+      return;
+    }
+    if (qrBox) qrBox.innerHTML = `<span style="color:var(--muted);font-size:0.84rem">Conectando con Cloudflare...</span>`;
+    try {
+      const sess = await createCloudSession(base);
+      const svg = renderQrSvg(sess.url, 220);
+      if (qrBox) {
+        qrBox.innerHTML = `<div style="padding:8px;background:#ffffff;border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,0.45);display:inline-block">${svg || ''}</div>`;
+      }
+      if (codeVal) codeVal.textContent = sess.code;
+      if (codeBox) codeBox.style.display = 'block';
+      if (statusEl) statusEl.textContent = 'Esperando lista desde Internet...';
+
+      pollTimer = setInterval(async () => {
+        try {
+          const res = await pollCloudSession(base, sess.code);
+          if (res?.status === 'ready' && res?.payload) {
+            stopPolling();
+            m.close();
+            await applyRemotePayload(res.payload);
+          } else if (res?.status === 'expired') {
+            stopPolling();
+            if (statusEl) statusEl.textContent = 'Código expirado. Pulsa Generar para crear uno nuevo.';
+          }
+        } catch (_) {}
+      }, 2500);
+    } catch (err) {
+      if (qrBox) qrBox.innerHTML = `<span style="color:var(--danger);font-size:0.84rem">${escapeHtml(err?.message || 'Error conectando con Cloudflare')}</span>`;
+      if (codeBox) codeBox.style.display = 'none';
+    }
+  }
+
   m.root.addEventListener('click', async (e) => {
+    const tabBtn = e.target.closest('[data-rtab]');
+    if (tabBtn) {
+      activeTab = tabBtn.dataset.rtab === 'cloud' ? 'cloud' : 'local';
+      m.root.querySelectorAll('[data-rtab]').forEach((b) => b.classList.toggle('is-active', b === tabBtn));
+      m.root.querySelector('#rtab-local')?.classList.toggle('hidden', activeTab !== 'local');
+      m.root.querySelector('#rtab-cloud')?.classList.toggle('hidden', activeTab !== 'cloud');
+      if (activeTab === 'cloud' && getCloudRelayUrl() && !pollTimer) {
+        startCloudQr();
+      } else if (activeTab === 'local') {
+        stopPolling();
+      }
+      return;
+    }
+
+    if (e.target.closest('#cloud-connect-btn')) {
+      startCloudQr();
+      return;
+    }
+
     if (e.target.closest('[data-remote-stop]')) {
+      stopPolling();
       await stopRemoteServer().catch(() => {});
-      toast('Control móvil desactivado', 'info', 1800);
+      toast('Control móvil local desactivado', 'info', 1800);
       m.close();
       return;
     }
-    if (e.target.closest('[data-cancel]')) {
+    if (e.target.closest('[data-cancel], .modal__close')) {
+      stopPolling();
       m.close();
     }
   });
@@ -1134,9 +1245,9 @@ export function showHardwareRecommendationModal(hw) {
     : `El dispositivo <strong>${escapeHtml(deviceName)}</strong> (${escapeHtml(abi)}) tiene decodificación de video por hardware limitada.`;
 
   const body = `
-    <div style="display:grid;gap:12px;font-size:0.88rem;line-height:1.5;color:var(--text-2)">
+    <div id="hw-rec-modal" style="display:grid;gap:12px;font-size:0.88rem;line-height:1.5;color:var(--text-2)">
       <p style="margin:0">${reason}</p>
-      <p style="margin:0">Para reproducir canales HD/FHD sin cortes ni fallos de códec, te recomendamos instalar <strong>VLC for Android</strong> (o usar el modo web integrado).</p>
+      <p style="margin:0">Para reproducir todo tipo de canales y películas sin cortes, te recomendamos instalar <strong>VLC for Android</strong> (o continuar sin instalar).</p>
     </div>
   `;
 
@@ -1145,6 +1256,7 @@ export function showHardwareRecommendationModal(hw) {
     body,
     wide: false,
     footer: `
+      <button type="button" class="btn btn--ghost" data-focusable data-hw-skip>Omitir</button>
       <button type="button" class="btn btn--ghost" data-focusable data-hw-web>Usar modo Web</button>
       <button type="button" class="btn btn--primary" data-focusable data-hw-vlc>Instalar VLC</button>
     `,
@@ -1152,6 +1264,10 @@ export function showHardwareRecommendationModal(hw) {
 
   if (!m) return;
   m.root.addEventListener('click', async (e) => {
+    if (e.target.closest('[data-hw-skip]')) {
+      m.close();
+      return;
+    }
     if (e.target.closest('[data-hw-web]')) {
       store.setSettings({ engine: 'web' });
       toast('Motor cambiado a HLS.js (Web)', 'ok', 2500);
@@ -1159,12 +1275,13 @@ export function showHardwareRecommendationModal(hw) {
       return;
     }
     if (e.target.closest('[data-hw-vlc]')) {
+      window.__eduPendingVlcCheck = true;
+      window.__eduCloseHwModal = () => m.close();
       try {
         await window.Capacitor?.Plugins?.ExoPlayerPlugin?.openPlayStore({ packageName: 'org.videolan.vlc' });
       } catch (_) {
         window.open('https://play.google.com/store/apps/details?id=org.videolan.vlc', '_blank');
       }
-      m.close();
     }
   });
 }

@@ -573,8 +573,8 @@ public class ExoPlayerPlugin extends Plugin {
         playerView.setShutterBackgroundColor(Color.BLACK);
         playerView.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         playerView.setClickable(true);
-        playerView.setFocusable(true);
-        playerView.setFocusableInTouchMode(true);
+        playerView.setFocusable(false);
+        playerView.setFocusableInTouchMode(false);
 
         GestureDetector gestureDetector = new GestureDetector(getContext(), new GestureDetector.SimpleOnGestureListener() {
             @Override
@@ -881,8 +881,8 @@ public class ExoPlayerPlugin extends Plugin {
                 if (isLive) {
                     playerView.setUseController(false);
                     playerView.setClickable(true);
-                    playerView.setFocusable(true);
-                    playerView.setFocusableInTouchMode(true);
+                    playerView.setFocusable(false);
+                    playerView.setFocusableInTouchMode(false);
                     hideTopOverlay(); // Oculto por defecto en transmision en vivo; solo aparece al tocar la pantalla
                 } else {
                     playerView.setUseController(true);

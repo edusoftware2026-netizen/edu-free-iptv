@@ -20,12 +20,58 @@ const types = {
   '.png': 'image/png',
   '.jpg': 'image/jpeg',
   '.webp': 'image/webp',
+  '.webm': 'video/webm',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.woff2': 'font/woff2',
   '.m3u': 'audio/x-mpegurl',
 };
 
+async function handleProxy(req, res, targetUrl) {
+  if (!targetUrl || !/^https?:\/\//i.test(targetUrl)) {
+    res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
+    res.end('URL invalida');
+    return;
+  }
+  const controller = new AbortController();
+  req.on('close', () => controller.abort());
+  try {
+    const upstream = await fetch(targetUrl, {
+      method: 'GET',
+      headers: { 'User-Agent': 'EDU-IPTV-PRO/1.0 (Windows)', Accept: '*/*' },
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    const headers = {
+      'Content-Type': upstream.headers.get('content-type') || 'application/octet-stream',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'no-store',
+    };
+    res.writeHead(upstream.status, headers);
+    if (!upstream.body) {
+      res.end();
+      return;
+    }
+    const reader = upstream.body.getReader();
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      res.write(Buffer.from(value));
+    }
+    res.end();
+  } catch (err) {
+    if (!res.headersSent) {
+      res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('Proxy error: ' + (err?.message || 'failed'));
+    }
+  }
+}
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${port}`);
+  if (url.pathname === '/api/proxy') {
+    handleProxy(req, res, url.searchParams.get('url') || '');
+    return;
+  }
   let file = path.join(root, decodeURIComponent(url.pathname));
   if (url.pathname === '/' || url.pathname === '') file = path.join(root, 'index.html');
   if (!file.startsWith(root)) {

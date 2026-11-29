@@ -1,0 +1,9 @@
+name = "edu-iptv-relay"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+
+# Crea el KV en Cloudflare con: npx wrangler kv namespace create RELAY_KV
+# y reemplaza el id de abajo con el que te devuelva Wrangler.
+[[kv_namespaces]]
+binding = "RELAY_KV"
+id = "dd16657e5b1c41fa9b74defe7fb0329b"

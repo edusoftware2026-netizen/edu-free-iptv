@@ -10,6 +10,9 @@ import { showCatalogLoadingModal } from '../ui/modals.js';
 import { uid } from './util.js';
 import { Logger } from './logger.js';
 
+const CLOUD_URL_KEY = 'edu_iptv_cloud_relay_url';
+const DEFAULT_CLOUD_RELAY_URL = 'https://edu-iptv-relay.eduvc71.workers.dev';
+
 let initialized = false;
 let isPlaying = false;
 let ptrEl = null;
@@ -225,6 +228,45 @@ async function handleCommand(cmd) {
   if (cmd.type === 'load_xtream') {
     await handleLoadXtream(cmd.server, cmd.username, cmd.password);
   }
+}
+
+export function getCloudRelayUrl() {
+  try {
+    const saved = localStorage.getItem(CLOUD_URL_KEY);
+    if (saved && /^https?:\/\//i.test(saved)) return saved.replace(/\/+$/, '');
+  } catch (_) {}
+  return DEFAULT_CLOUD_RELAY_URL.replace(/\/+$/, '');
+}
+
+export function setCloudRelayUrl(url) {
+  const clean = String(url || '').trim().replace(/\/+$/, '');
+  try {
+    if (clean) localStorage.setItem(CLOUD_URL_KEY, clean);
+    else localStorage.removeItem(CLOUD_URL_KEY);
+  } catch (_) {}
+  return clean;
+}
+
+export async function createCloudSession(baseUrl) {
+  const base = (baseUrl || getCloudRelayUrl()).replace(/\/+$/, '');
+  if (!base) throw new Error('Configura primero la URL de tu Cloudflare Worker');
+  const res = await fetch(`${base}/api/create`, { method: 'POST', cache: 'no-store' });
+  const data = await res.json();
+  if (!res.ok || !data?.ok || !data?.code) throw new Error(data?.error || 'No se pudo crear sesión');
+  return { code: data.code, url: `${base}/?code=${encodeURIComponent(data.code)}`, base };
+}
+
+export async function pollCloudSession(baseUrl, code) {
+  const base = (baseUrl || getCloudRelayUrl()).replace(/\/+$/, '');
+  if (!base || !code) return { status: 'waiting' };
+  const res = await fetch(`${base}/api/poll?code=${encodeURIComponent(code)}`, { cache: 'no-store' });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 404 || data?.status === 'expired') return { status: 'expired' };
+  return data;
+}
+
+export async function applyRemotePayload(cmd) {
+  return handleCommand(cmd);
 }
 
 export function initRemoteControl() {

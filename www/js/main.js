@@ -87,13 +87,30 @@ function bindBackButton() {
         Router.back();
       });
       if (backHandle?.catch) backHandle.catch(() => {});
-      const stateHandle = App.addListener('appStateChange', ({ isActive }) => {
+      const stateHandle = App.addListener('appStateChange', async ({ isActive }) => {
         if (!isActive) {
           Logger.flush();
           const cur = Player.getCurrent?.();
           if (cur && cur.mode !== 'external') {
             Player.stop({ silent: true }).catch(() => {});
           }
+          return;
+        }
+        if (window.__eduPendingVlcCheck) {
+          window.__eduPendingVlcCheck = false;
+          try {
+            const hw = await Player.evaluateHardware(true);
+            if (hw?.hasRecommendedExternalPlayer) {
+              try { window.__eduCloseHwModal?.(); } catch (_) {}
+              window.__eduCloseHwModal = null;
+              toast('¡VLC detectado! Listo para reproducir.', 'ok', 3000);
+              const pending = window.__eduPendingVlcPlay;
+              window.__eduPendingVlcPlay = null;
+              if (pending?.url) {
+                Player.openExternal(pending).catch(() => {});
+              }
+            }
+          } catch (_) {}
         }
       });
       if (stateHandle?.catch) stateHandle.catch(() => {});
@@ -123,6 +140,10 @@ function boot() {
   const tvDevice = isTv();
   document.documentElement.classList.toggle('device-tv', tvDevice);
   document.documentElement.classList.toggle('device-mobile', !tvDevice);
+
+  if (!window.Capacitor?.isNativePlatform?.() && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js').catch(() => {});
+  }
 
   Logger.init();
   store.load();

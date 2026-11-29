@@ -16,6 +16,7 @@ let current = null;
 let layout = null;
 let web = null;
 let hls = null;
+let mpegtsPlayer = null;
 let progressTimer = 0;
 let lastSaved = 0;
 let fullscreen = false;
@@ -245,6 +246,15 @@ function destroyWeb() {
     try { hls.destroy(); } catch (_) {}
     hls = null;
   }
+  if (mpegtsPlayer) {
+    try {
+      mpegtsPlayer.pause();
+      mpegtsPlayer.unload();
+      mpegtsPlayer.detachMediaElement();
+      mpegtsPlayer.destroy();
+    } catch (_) {}
+    mpegtsPlayer = null;
+  }
   if (web?.root) {
     try { web.video?.pause(); } catch (_) {}
     web.root.remove();
@@ -279,7 +289,7 @@ async function ensureWebOverlay(title, targetLayout = null) {
       <div class="web-player__title">${escapeHtml(title || '')}</div>
       <button class="btn btn--ghost btn--icon" data-web-close aria-label="Cerrar">✕</button>
     </div>
-    <video class="web-player__video" playsinline controls autoplay></video>`;
+    <video class="web-player__video" playsinline webkit-playsinline controls autoplay></video>`;
   document.body.appendChild(root);
   const video = root.querySelector('video');
   root.querySelector('[data-web-close]')?.addEventListener('click', () => {
@@ -294,6 +304,7 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
   const Hls = window.Hls || await loadScript('vendor/hls.min.js', 'Hls').catch(() => null);
 
   const isHls = /\.m3u8(\?|$)/i.test(url) || url.includes('.m3u');
+  const isTs = /\.ts(\?|$)/i.test(url);
   if (isHls && Hls?.isSupported?.()) {
     hls = new Hls({
       enableWorker: true,
@@ -316,6 +327,18 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
       }
       emit('error', { message: 'No se pudo reproducir el canal (Web)' });
     });
+  } else if (isTs) {
+    const mpegts = window.mpegts || await loadScript('vendor/mpegts.min.js', 'mpegts').catch(() => null);
+    if (mpegts?.isSupported?.()) {
+      mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: !!live, url });
+      mpegtsPlayer.attachMediaElement(video);
+      mpegtsPlayer.load();
+    } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      // Safari iOS (sin MSE): intentar equivalente .m3u8 nativo
+      video.src = alternateUrl(url) || url;
+    } else {
+      video.src = url;
+    }
   } else if (isHls && video.canPlayType('application/vnd.apple.mpegurl')) {
     video.src = url;
   } else {
@@ -678,7 +701,7 @@ export async function openExternal(itemOrOptions = {}) {
 export async function showExternalPlayerPrompt(url, title) {
   const p = plugin();
   const hw = await evaluateHardware();
-  const hasPlayer = hw?.hasExternalPlayer || false;
+  const hasPlayer = hw?.hasRecommendedExternalPlayer || false;
 
   const confirmed = await confirmDialog({
     title: 'Reproductor de Video',
@@ -693,6 +716,8 @@ export async function showExternalPlayerPrompt(url, title) {
     if (hasPlayer) {
       await openExternal({ url, title });
     } else {
+      window.__eduPendingVlcCheck = true;
+      window.__eduPendingVlcPlay = { url, title };
       try {
         await p?.openPlayStore({ packageName: 'org.videolan.vlc' });
       } catch (_) {

@@ -117,6 +117,28 @@ export async function httpText(url, opts = {}) {
     if (err.status) throw err;
   }
 
+  // 2.5) Proxy local/web o Cloudflare en navegador (iPhone, Mac, Windows; solo fuera de Capacitor nativo)
+  if (!window.Capacitor?.isNativePlatform?.() && /^https?:\/\//i.test(url)) {
+    const isLocalHost = /^(localhost|127\.0\.0\.1)$/i.test(location.hostname);
+    if (isLocalHost) {
+      try {
+        return await viaFetch(`/api/proxy?url=${encodeURIComponent(url)}`, options);
+      } catch (err) {
+        lastError = err;
+        if (err.status) throw err;
+      }
+    }
+    try {
+      const cloudBase = localStorage.getItem('edu_iptv_cloud_relay_url') || 'https://edu-iptv-relay.eduvc71.workers.dev';
+      if (cloudBase) {
+        return await viaFetch(`${cloudBase.replace(/\/+$/, '')}/api/proxy?url=${encodeURIComponent(url)}`, options);
+      }
+    } catch (err) {
+      lastError = err;
+      if (err.status) throw err;
+    }
+  }
+
   // 3) bridge sincrono (ultimo recurso)
   try {
     console.warn('HTTP: usando bridge sincrono para', redact(url));

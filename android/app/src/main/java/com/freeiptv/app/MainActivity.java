@@ -220,6 +220,60 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        try {
+            int code = event.getKeyCode();
+            boolean isDpadOrMedia = (code >= android.view.KeyEvent.KEYCODE_DPAD_UP && code <= android.view.KeyEvent.KEYCODE_DPAD_CENTER)
+                    || code == android.view.KeyEvent.KEYCODE_ENTER
+                    || code == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+                    || code == android.view.KeyEvent.KEYCODE_BUTTON_A
+                    || code == android.view.KeyEvent.KEYCODE_BUTTON_SELECT
+                    || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+                    || code == android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+                    || code == android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+                    || code == android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD
+                    || code == android.view.KeyEvent.KEYCODE_MEDIA_REWIND
+                    || code == android.view.KeyEvent.KEYCODE_CHANNEL_UP
+                    || code == android.view.KeyEvent.KEYCODE_CHANNEL_DOWN;
+
+            if (isDpadOrMedia && getBridge() != null && getBridge().getWebView() != null) {
+                boolean vodFull = false;
+                try {
+                    com.getcapacitor.PluginHandle handle = getBridge().getPlugin("ExoPlayerPlugin");
+                    if (handle != null) {
+                        ExoPlayerPlugin plugin = (ExoPlayerPlugin) handle.getInstance();
+                        if (plugin != null && plugin.isPlayerActiveAndVisible() && plugin.isFullscreen()) {
+                            vodFull = true;
+                        }
+                    }
+                } catch (Exception ignored) {}
+
+                if (!vodFull) {
+                    WebView wv = getBridge().getWebView();
+                    if (!wv.hasFocus()) {
+                        wv.requestFocus();
+                    }
+                    // En Fire TV Stick, algunos WebViews no traducen DPAD_CENTER / BUTTON_A / CHANNEL_UP a keydown JS
+                    if (event.getAction() == android.view.KeyEvent.ACTION_DOWN) {
+                        if (code == android.view.KeyEvent.KEYCODE_DPAD_CENTER
+                                || code == android.view.KeyEvent.KEYCODE_BUTTON_A
+                                || code == android.view.KeyEvent.KEYCODE_BUTTON_SELECT) {
+                            return wv.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, android.view.KeyEvent.KEYCODE_ENTER));
+                        }
+                    } else if (event.getAction() == android.view.KeyEvent.ACTION_UP) {
+                        if (code == android.view.KeyEvent.KEYCODE_DPAD_CENTER
+                                || code == android.view.KeyEvent.KEYCODE_BUTTON_A
+                                || code == android.view.KeyEvent.KEYCODE_BUTTON_SELECT) {
+                            return wv.dispatchKeyEvent(new android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, android.view.KeyEvent.KEYCODE_ENTER));
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+        return super.dispatchKeyEvent(event);
+    }
+
+    @Override
     public void onResume() {
         super.onResume();
         safeHideSystemUI();

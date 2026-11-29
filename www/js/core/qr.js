@@ -203,6 +203,7 @@ export function renderQrSvg(text, px = 200) {
       if (mat[r][c] === 1) rects += `<rect x="${c}" y="${r}" width="1" height="1"/>`;
     }
   }
-  const vb = n + 4;
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-2 -2 ${vb} ${vb}" width="${px}" height="${px}" shape-rendering="crispEdges" style="background:#fff;border-radius:12px"><g fill="#05050a">${rects}</g></svg>`;
+  const qz = 4;
+  const vb = n + qz * 2;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${-qz} ${-qz} ${vb} ${vb}" width="${px}" height="${px}" shape-rendering="crispEdges" style="display:block;border-radius:12px"><rect x="${-qz}" y="${-qz}" width="${vb}" height="${vb}" fill="#ffffff"/><g fill="#000000">${rects}</g></svg>`;
 }

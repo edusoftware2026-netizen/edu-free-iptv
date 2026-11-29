@@ -202,9 +202,26 @@ class FocusManager {
     return !['button', 'submit', 'checkbox', 'radio', 'range', 'reset'].includes(type);
   }
 
+  normalizeKey(event) {
+    const k = event.key;
+    const code = event.keyCode || event.which || 0;
+    if (k === 'ArrowUp' || k === 'Up' || code === 19 || code === 38) return 'ArrowUp';
+    if (k === 'ArrowDown' || k === 'Down' || code === 20 || code === 40) return 'ArrowDown';
+    if (k === 'ArrowLeft' || k === 'Left' || code === 21 || code === 37) return 'ArrowLeft';
+    if (k === 'ArrowRight' || k === 'Right' || code === 22 || code === 39) return 'ArrowRight';
+    if (k === 'Enter' || k === 'NumpadEnter' || k === 'Select' || k === 'Accept' || code === 13 || code === 23 || code === 66 || code === 160 || code === 96 || code === 109) return 'Enter';
+    if (k === 'Escape' || k === 'BrowserBack' || k === 'GoBack' || k === 'Back' || k === 'XF86Back' || code === 4 || code === 27 || code === 111) return 'Escape';
+    if (k === 'ChannelUp' || k === 'PageUp' || code === 166 || code === 33) return 'ChannelUp';
+    if (k === 'ChannelDown' || k === 'PageDown' || code === 167 || code === 34) return 'ChannelDown';
+    if (k === 'MediaPlayPause' || k === 'PlayPause' || k === 'MediaPlay' || k === 'MediaPause' || code === 85 || code === 126 || code === 127 || code === 179) return 'MediaPlayPause';
+    if (k === 'MediaFastForward' || code === 90 || code === 228) return 'MediaFastForward';
+    if (k === 'MediaRewind' || code === 89 || code === 227) return 'MediaRewind';
+    return k;
+  }
+
   onKey(event) {
     if (!this.enabled) return;
-    const key = event.key;
+    const key = this.normalizeKey(event);
     if (event.altKey || event.ctrlKey || event.metaKey) return;
 
     const active = document.activeElement;
@@ -221,24 +238,24 @@ class FocusManager {
       if (!canLeave) return;
     }
 
-    if (key === 'Escape' || key === 'BrowserBack' || key === 'GoBack') {
+    if (key === 'Escape') {
       event.preventDefault();
       this.onBack();
       return;
     }
 
     // Teclas multimedia y zapping de control remoto TV
-    if (key === 'ChannelUp' || key === 'PageUp') {
+    if (key === 'ChannelUp') {
       event.preventDefault();
       window.dispatchEvent(new CustomEvent('tv:channel', { detail: { delta: -1 } }));
       return;
     }
-    if (key === 'ChannelDown' || key === 'PageDown') {
+    if (key === 'ChannelDown') {
       event.preventDefault();
       window.dispatchEvent(new CustomEvent('tv:channel', { detail: { delta: 1 } }));
       return;
     }
-    if (key === 'MediaPlayPause' || key === 'PlayPause' || key === 'MediaPlay' || key === 'MediaPause') {
+    if (key === 'MediaPlayPause') {
       event.preventDefault();
       window.dispatchEvent(new CustomEvent('tv:playpause'));
       return;
