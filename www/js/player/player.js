@@ -79,6 +79,25 @@ function isHeavyContainer(url) {
   return /\.(mkv|avi|flv|wmv)(\?|$)/i.test(String(url || '').toLowerCase());
 }
 
+function getWebProxyBase() {
+  if (/^(localhost|127\.0\.0\.1)$/i.test(location.hostname)) return '';
+  try {
+    return (localStorage.getItem('edu_iptv_cloud_relay_url') || 'https://edu-iptv-relay.eduvc71.workers.dev').replace(/\/+$/, '');
+  } catch (_) {
+    return 'https://edu-iptv-relay.eduvc71.workers.dev';
+  }
+}
+
+function wrapWebProxyUrl(targetUrl, forceProxy = false) {
+  const u = String(targetUrl || '');
+  if (!u || !/^https?:\/\//i.test(u)) return u;
+  if (u.includes('/api/proxy?url=')) return u;
+  const needHttpsProxy = location.protocol === 'https:' && /^http:\/\//i.test(u);
+  if (!needHttpsProxy && !forceProxy) return u;
+  const base = getWebProxyBase();
+  return `${base}/api/proxy?url=${encodeURIComponent(u)}`;
+}
+
 function alternateUrl(url) {
   const u = String(url || '');
   if (/\.m3u8(\?|$)/i.test(u)) return u.replace(/\.m3u8(\?|$)/i, '.ts$1');
@@ -299,14 +318,22 @@ async function ensureWebOverlay(title, targetLayout = null) {
   return web;
 }
 
-async function playWeb({ url, title, live, startPosition = 0, layout: targetLayout = null }) {
+async function playWeb({ url, title, live, startPosition = 0, layout: targetLayout = null, forceProxy = false }) {
   const { video } = await ensureWebOverlay(title, targetLayout || layout);
   const Hls = window.Hls || await loadScript('vendor/hls.min.js', 'Hls').catch(() => null);
 
   const isHls = /\.m3u8(\?|$)/i.test(url) || url.includes('.m3u');
   const isTs = /\.ts(\?|$)/i.test(url);
   if (isHls && Hls?.isSupported?.()) {
+    const BaseLoader = Hls.DefaultConfig.loader;
+    class ProxyLoader extends BaseLoader {
+      load(context, config, callbacks) {
+        context.url = wrapWebProxyUrl(context.url, forceProxy);
+        super.load(context, config, callbacks);
+      }
+    }
     hls = new Hls({
+      loader: ProxyLoader,
       enableWorker: true,
       lowLatencyMode: true,
       backBufferLength: 30,
@@ -320,6 +347,11 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
       if (!data?.fatal) return;
       Logger.warn('HLS', data.details || 'Error fatal');
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
+        if (!forceProxy) {
+          Logger.info('HLS', 'Reintentando via proxy CORS/HTTPS...');
+          playWeb({ url, title, live, startPosition, targetLayout, forceProxy: true }).catch(() => {});
+          return;
+        }
         try { hls.startLoad(); return; } catch (_) {}
       }
       if (data.type === Hls.ErrorTypes.MEDIA_ERROR) {
@@ -329,20 +361,21 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
     });
   } else if (isTs) {
     const mpegts = window.mpegts || await loadScript('vendor/mpegts.min.js', 'mpegts').catch(() => null);
+    const streamUrl = wrapWebProxyUrl(url, forceProxy || location.protocol === 'https:');
     if (mpegts?.isSupported?.()) {
-      mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: !!live, url });
+      mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: !!live, url: streamUrl });
       mpegtsPlayer.attachMediaElement(video);
       mpegtsPlayer.load();
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // Safari iOS (sin MSE): intentar equivalente .m3u8 nativo
-      video.src = alternateUrl(url) || url;
+      video.src = wrapWebProxyUrl(alternateUrl(url) || url, forceProxy);
     } else {
-      video.src = url;
+      video.src = streamUrl;
     }
   } else if (isHls && video.canPlayType('application/vnd.apple.mpegurl')) {
-    video.src = url;
+    video.src = wrapWebProxyUrl(url, forceProxy);
   } else {
-    video.src = url;
+    video.src = wrapWebProxyUrl(url, forceProxy);
   }
 
   if (startPosition > 5 && !live) {

@@ -177,10 +177,25 @@ export default {
           headers: { 'User-Agent': 'EDU-IPTV-PRO/1.0', Accept: '*/*' },
           redirect: 'follow',
         });
+        const ct = upstream.headers.get('content-type') || 'text/plain; charset=utf-8';
+        const isM3u8 = /mpegurl/i.test(ct) || /\.m3u8(\?|$)/i.test(target);
+        if (isM3u8 && upstream.ok) {
+          const text = await upstream.text();
+          const base = upstream.url || target;
+          const rewritten = text.split(/\r?\n/).map((line) => {
+            const trimmed = line.trim();
+            if (!trimmed || trimmed.startsWith('#')) return line;
+            try { return new URL(trimmed, base).href; } catch (_) { return line; }
+          }).join('\n');
+          return new Response(rewritten, {
+            status: upstream.status,
+            headers: { 'Content-Type': ct, ...CORS_HEADERS },
+          });
+        }
         return new Response(upstream.body, {
           status: upstream.status,
           headers: {
-            'Content-Type': upstream.headers.get('content-type') || 'text/plain; charset=utf-8',
+            'Content-Type': ct,
             ...CORS_HEADERS,
           },
         });
