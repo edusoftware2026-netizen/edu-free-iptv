@@ -56,6 +56,34 @@ function plugin() {
   return native;
 }
 
+function desktopPlayer() {
+  return window.DesktopBridge?.isDesktop ? window.DesktopBridge.player : null;
+}
+
+let desktopBound = false;
+function bindDesktop() {
+  const dp = desktopPlayer();
+  if (!dp || desktopBound) return;
+  desktopBound = true;
+  dp.onEvent?.((ev) => {
+    if (ev?.type === 'state') {
+      if (ev.data?.playing || ev.data?.state === 'ready' || ev.data?.state === 'ended') {
+        releaseStartLock();
+      }
+      emit('state', ev.data);
+    } else if (ev?.type === 'error') {
+      releaseStartLock();
+      Logger.error('DesktopPlayer', ev.data?.message || 'Error mpv');
+      emit('error', { message: ev.data?.message || 'Error de reproducción en escritorio' });
+    } else if (ev?.type === 'exitFullscreen') {
+      exitFullscreen();
+    } else if (ev?.type === 'toggleFullscreen') {
+      if (isFullscreen()) exitFullscreen();
+      else enterFullscreen();
+    }
+  });
+}
+
 export function isNativeAvailable() {
   return !!plugin();
 }
@@ -463,6 +491,54 @@ export async function play(item, options = {}) {
     }
   }
 
+  // 2.5) Windows Desktop (Electron + mpv embebido / VLC fallback)
+  const dp = desktopPlayer();
+  if (dp && engine !== 'web') {
+    const info = await dp.getInfo().catch(() => null);
+    if (info?.hasMpv) {
+      bindDesktop();
+      current = {
+        item: item || null,
+        url,
+        title,
+        live,
+        mode: 'desktop',
+        startedAt: Date.now(),
+      };
+      layout = options.layout || layout;
+      emit('start', { item: current.item, url, live, mode: 'desktop' });
+      try {
+        const dpr = window.devicePixelRatio || 1;
+        if (layout) {
+          await dp.setLayout({
+            x: Math.round((layout.x || 0) / dpr),
+            y: Math.round((layout.y || 0) / dpr),
+            w: Math.round((layout.w || 0) / dpr),
+            h: Math.round((layout.h || 0) / dpr),
+            fullscreen: !!fullscreen,
+          });
+        } else {
+          await dp.setLayout({ fullscreen: true });
+        }
+        await dp.setVisibility(true);
+        await dp.play({ url, startPositionMs: Math.max(0, Math.round(startPosition * 1000)) });
+        Logger.info('DesktopPlayer', `Reproduciendo en mpv: ${title} (${live ? 'Live' : 'VOD'})`);
+        if (item) store.setLastChannel(item);
+        startProgress(item, live);
+        releaseStartLock();
+        emit('ready', { mode: 'desktop' });
+        return current;
+      } catch (err) {
+        Logger.warn('Player', 'mpv desktop fallo, usando web', err?.message || err);
+      }
+    } else if (engine === 'external' && info?.hasVlc) {
+      await dp.openVlc(url, title);
+      releaseStartLock();
+      emit('ready', { mode: 'external' });
+      return current;
+    }
+  }
+
   const useNative = engine !== 'web' && isNativeAvailable();
 
   current = {
@@ -524,6 +600,10 @@ export async function stop({ silent = false, keepLock = false } = {}) {
     const p = plugin();
     if (p) await p.stop();
   } catch (_) {}
+  try {
+    const dp = desktopPlayer();
+    if (dp) await dp.stop();
+  } catch (_) {}
   destroyWeb();
   layout = null;
 }
@@ -532,6 +612,8 @@ export async function pause() {
   if (!current) return;
   if (current.mode === 'native') {
     try { await plugin()?.pause(); } catch (_) {}
+  } else if (current.mode === 'desktop') {
+    try { await desktopPlayer()?.pause(); } catch (_) {}
   } else {
     try { web?.video?.pause(); } catch (_) {}
   }
@@ -545,6 +627,8 @@ export async function resume() {
       const p = plugin();
       if (p?.resume) await p.resume();
     } catch (_) {}
+  } else if (current.mode === 'desktop') {
+    try { await desktopPlayer()?.resume(); } catch (_) {}
   } else {
     try { await web?.video?.play(); } catch (_) {}
   }
@@ -556,6 +640,8 @@ export async function seek(seconds) {
   const ms = Math.max(0, Math.round(seconds * 1000));
   if (current.mode === 'native') {
     try { await plugin()?.seek({ positionMs: ms }); } catch (_) {}
+  } else if (current.mode === 'desktop') {
+    try { await desktopPlayer()?.seek(ms); } catch (_) {}
   } else if (web?.video) {
     try { web.video.currentTime = seconds; } catch (_) {}
   }
@@ -566,6 +652,8 @@ export async function setVisibility(visible) {
     try {
       await plugin()?.setVisibility({ visible: !!visible });
     } catch (_) {}
+  } else if (current?.mode === 'desktop') {
+    try { await desktopPlayer()?.setVisibility(!!visible); } catch (_) {}
   } else if (web?.root) {
     web.root.style.display = visible ? '' : 'none';
   }
@@ -575,6 +663,8 @@ export async function setLayout(rect) {
   if (!rect || rect.width <= 0 || rect.height <= 0) {
     if (current?.mode === 'native') {
       try { await plugin()?.setVisibility({ visible: false }); } catch (_) {}
+    } else if (current?.mode === 'desktop') {
+      try { await desktopPlayer()?.setVisibility(false); } catch (_) {}
     } else if (web?.root && !fullscreen) {
       web.root.style.display = 'none';
     }
@@ -593,6 +683,17 @@ export async function setLayout(rect) {
       await plugin()?.setLayout(px);
       await plugin()?.setVisibility({ visible: true });
     } catch (_) {}
+  } else if (current?.mode === 'desktop') {
+    try {
+      await desktopPlayer()?.setLayout({
+        x: Math.round(rect.left),
+        y: Math.round(rect.top),
+        w: Math.round(rect.width),
+        h: Math.round(rect.height),
+        fullscreen: !!fullscreen,
+      });
+      await desktopPlayer()?.setVisibility(true);
+    } catch (_) {}
   } else if (web?.root && !fullscreen) {
     web.root.style.display = '';
     web.root.style.position = 'fixed';
@@ -609,6 +710,8 @@ export async function enterFullscreen() {
   setNativeOrientation('landscape');
   if (current?.mode === 'native') {
     try { await plugin()?.setLayout({ x: 0, y: 0, w: -1, h: -1, fullscreen: true }); } catch (_) {}
+  } else if (current?.mode === 'desktop') {
+    try { await desktopPlayer()?.setLayout({ fullscreen: true }); } catch (_) {}
   } else if (web?.root) {
     web.root.style.position = 'fixed';
     web.root.style.left = '0px';
@@ -626,6 +729,17 @@ export async function exitFullscreen() {
   setNativeOrientation('unspecified');
   if (current?.mode === 'native' && layout) {
     try { await plugin()?.setLayout(layout); } catch (_) {}
+  } else if (current?.mode === 'desktop' && layout) {
+    const dpr = window.devicePixelRatio || 1;
+    try {
+      await desktopPlayer()?.setLayout({
+        x: Math.round(layout.x / dpr),
+        y: Math.round(layout.y / dpr),
+        w: Math.round(layout.w / dpr),
+        h: Math.round(layout.h / dpr),
+        fullscreen: false,
+      });
+    } catch (_) {}
   } else if (web?.root && layout) {
     const dpr = window.devicePixelRatio || 1;
     web.root.style.position = 'fixed';

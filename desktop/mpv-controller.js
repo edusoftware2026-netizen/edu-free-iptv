@@ -1,0 +1,298 @@
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const net = require('node:net');
+const os = require('node:os');
+const path = require('node:path');
+
+function findBinary(candidates) {
+  for (const p of candidates) {
+    try {
+      if (p && fs.existsSync(p)) return p;
+    } catch (_) {}
+  }
+  return '';
+}
+
+class MpvController {
+  constructor(onEvent) {
+    this.onEvent = onEvent || (() => {});
+    this.proc = null;
+    this.pipePath = `\\\\.\\pipe\\edu-iptv-mpv-${process.pid}`;
+    this.socket = null;
+    this.reqId = 1;
+    this.pending = new Map();
+    this.buffer = '';
+    this.vlcProc = null;
+  }
+
+  getPaths() {
+    const resBin = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'mpv.exe') : '';
+    const localBin = path.join(__dirname, 'bin', 'mpv.exe');
+    const mpvPath = findBinary([
+      resBin,
+      localBin,
+      'C:\\Program Files\\mpv\\mpv.exe',
+      'C:\\Program Files (x86)\\mpv\\mpv.exe',
+      path.join(process.env.LOCALAPPDATA || '', 'Programs', 'mpv', 'mpv.exe'),
+    ]);
+
+    const vlcPath = findBinary([
+      'C:\\Program Files\\VideoLAN\\VLC\\vlc.exe',
+      'C:\\Program Files (x86)\\VideoLAN\\VLC\\vlc.exe',
+    ]);
+
+    return { mpvPath, vlcPath, hasMpv: !!mpvPath, hasVlc: !!vlcPath };
+  }
+
+  async ensureStarted(bounds) {
+    if (this.proc && !this.proc.killed && this.socket && !this.socket.destroyed) {
+      return true;
+    }
+    await this.destroy();
+
+    const { mpvPath } = this.getPaths();
+    if (!mpvPath) return false;
+
+    const inputConfPath = path.join(os.tmpdir(), 'edu-iptv-mpv-input.conf');
+    try {
+      fs.writeFileSync(
+        inputConfPath,
+        [
+          'ESC script-message edu-exit-full',
+          'BS script-message edu-exit-full',
+          'MBTN_LEFT_DBL script-message edu-toggle-full',
+          'SPACE cycle pause',
+        ].join('\n'),
+        'utf8'
+      );
+    } catch (_) {}
+
+    const args = [
+      '--idle=yes',
+      '--keep-open=no',
+      '--hwdec=auto-safe',
+      '--vo=gpu',
+      '--no-border',
+      '--ontop',
+      '--show-in-taskbar=no',
+      '--no-taskbar-progress',
+      '--osc=yes',
+      '--script-opts=osc-layout=bottombar,osc-seekbarstyle=bar,osc-hidetimeout=2500,osc-fadeduration=200',
+      '--no-osd-bar',
+      '--user-agent=Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
+      `--input-conf=${inputConfPath}`,
+      '--ytdl=no',
+      '--title=EDU-IPTV PRO Video',
+      `--input-ipc-server=${this.pipePath}`,
+    ];
+    if (bounds && bounds.w > 0 && bounds.h > 0) {
+      args.push(`--geometry=${Math.round(bounds.w)}x${Math.round(bounds.h)}+${Math.round(bounds.x)}+${Math.round(bounds.y)}`);
+    }
+
+    this.proc = spawn(mpvPath, args, {
+      stdio: 'ignore',
+      windowsHide: false,
+    });
+
+    this.proc.on('exit', () => {
+      this.cleanupSocket();
+      this.proc = null;
+      this.onEvent('ended', {});
+    });
+
+    await this.connectPipe();
+    return true;
+  }
+
+  connectPipe() {
+    return new Promise((resolve, reject) => {
+      let attempts = 0;
+      const tryConnect = () => {
+        attempts++;
+        const sock = net.connect(this.pipePath, () => {
+          this.socket = sock;
+          sock.setEncoding('utf8');
+          sock.on('data', (chunk) => this.onData(chunk));
+          sock.on('close', () => this.cleanupSocket());
+          resolve();
+        });
+        sock.on('error', (err) => {
+          sock.destroy();
+          if (attempts < 25) {
+            setTimeout(tryConnect, 80);
+          } else {
+            reject(err);
+          }
+        });
+      };
+      tryConnect();
+    });
+  }
+
+  cleanupSocket() {
+    if (this.socket) {
+      try { this.socket.destroy(); } catch (_) {}
+      this.socket = null;
+    }
+    for (const { reject } of this.pending.values()) {
+      reject(new Error('IPC cerrado'));
+    }
+    this.pending.clear();
+  }
+
+  onData(chunk) {
+    this.buffer += chunk;
+    let idx;
+    while ((idx = this.buffer.indexOf('\n')) >= 0) {
+      const line = this.buffer.slice(0, idx).trim();
+      this.buffer = this.buffer.slice(idx + 1);
+      if (!line) continue;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.request_id && this.pending.has(msg.request_id)) {
+          const { resolve, reject } = this.pending.get(msg.request_id);
+          this.pending.delete(msg.request_id);
+          if (msg.error && msg.error !== 'success') reject(new Error(msg.error));
+          else resolve(msg.data);
+        } else if (msg.event === 'client-message' && Array.isArray(msg.args)) {
+          const cmdName = msg.args[0];
+          if (cmdName === 'edu-exit-full') this.onEvent('exitFullscreen', {});
+          else if (cmdName === 'edu-toggle-full') this.onEvent('toggleFullscreen', {});
+        } else if (msg.event === 'file-loaded') {
+          this.onEvent('state', { playing: true, state: 'ready' });
+        } else if (msg.event === 'end-file') {
+          if (msg.reason === 'error') {
+            this.onEvent('error', { message: `Error mpv: ${msg.file_error || 'stream no disponible'}` });
+          } else if (msg.reason === 'eof') {
+            this.onEvent('state', { playing: false, state: 'ended' });
+          }
+        }
+      } catch (_) {}
+    }
+  }
+
+  command(cmd) {
+    return new Promise((resolve, reject) => {
+      if (!this.socket || this.socket.destroyed) {
+        reject(new Error('mpv no conectado'));
+        return;
+      }
+      const id = this.reqId++;
+      this.pending.set(id, { resolve, reject });
+      this.socket.write(JSON.stringify({ command: cmd, request_id: id }) + '\n');
+      setTimeout(() => {
+        if (this.pending.has(id)) {
+          this.pending.delete(id);
+          reject(new Error('Timeout IPC mpv'));
+        }
+      }, 4000);
+    });
+  }
+
+  async play({ url, startPositionMs = 0, bounds }) {
+    const ok = await this.ensureStarted(bounds);
+    if (!ok) throw new Error('mpv.exe no encontrado');
+    if (bounds) await this.setBounds(bounds, !!bounds.fullscreen);
+    await this.command(['set_property', 'window-minimized', false]).catch(() => {});
+    await this.command(['set_property', 'ontop', true]).catch(() => {});
+    await this.command(['loadfile', url, 'replace']);
+    if (startPositionMs > 5000) {
+      await this.command(['seek', Math.round(startPositionMs / 1000), 'absolute']).catch(() => {});
+    }
+    await this.command(['set_property', 'pause', false]).catch(() => {});
+  }
+
+  async setBounds(bounds, isFullscreen = false) {
+    if (!this.socket || this.socket.destroyed || !bounds) return;
+    await this.command(['set_property', 'fullscreen', !!isFullscreen]).catch(() => {});
+    if (!isFullscreen) {
+      const g = `${Math.max(120, Math.round(bounds.w))}x${Math.max(80, Math.round(bounds.h))}+${Math.round(bounds.x)}+${Math.round(bounds.y)}`;
+      await this.command(['set_property', 'geometry', g]).catch(() => {});
+    }
+  }
+
+  async setVisible(visible) {
+    if (!this.socket || this.socket.destroyed) return;
+    await this.command(['set_property', 'window-minimized', !visible]).catch(() => {});
+  }
+
+  async setOntop(ontop) {
+    if (!this.socket || this.socket.destroyed) return;
+    await this.command(['set_property', 'ontop', !!ontop]).catch(() => {});
+  }
+
+  async stop() {
+    if (this.vlcProc) {
+      try { this.vlcProc.kill(); } catch (_) {}
+      this.vlcProc = null;
+    }
+    if (this.socket && !this.socket.destroyed) {
+      await this.command(['stop']).catch(() => {});
+      await this.command(['set_property', 'window-minimized', true]).catch(() => {});
+    }
+  }
+
+  async pause() {
+    if (this.socket && !this.socket.destroyed) {
+      await this.command(['set_property', 'pause', true]).catch(() => {});
+    }
+  }
+
+  async resume() {
+    if (this.socket && !this.socket.destroyed) {
+      await this.command(['set_property', 'pause', false]).catch(() => {});
+    }
+  }
+
+  async seek(positionMs) {
+    if (this.socket && !this.socket.destroyed) {
+      await this.command(['seek', Math.max(0, positionMs / 1000), 'absolute']).catch(() => {});
+    }
+  }
+
+  async getPositionMs() {
+    try {
+      const sec = await this.command(['get_property', 'time-pos']);
+      return Math.round((Number(sec) || 0) * 1000);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  async getDurationMs() {
+    try {
+      const sec = await this.command(['get_property', 'duration']);
+      return Math.round((Number(sec) || 0) * 1000);
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  openVlcFallback(url, title) {
+    const { vlcPath } = this.getPaths();
+    if (!vlcPath) return false;
+    if (this.vlcProc) {
+      try { this.vlcProc.kill(); } catch (_) {}
+    }
+    this.vlcProc = spawn(vlcPath, [url, `--meta-title=${title || 'EDU-IPTV PRO'}`], {
+      detached: true,
+      stdio: 'ignore',
+    });
+    this.vlcProc.unref();
+    return true;
+  }
+
+  async destroy() {
+    this.cleanupSocket();
+    if (this.proc) {
+      try { this.proc.kill(); } catch (_) {}
+      this.proc = null;
+    }
+    if (this.vlcProc) {
+      try { this.vlcProc.kill(); } catch (_) {}
+      this.vlcProc = null;
+    }
+  }
+}
+
+module.exports = { MpvController };

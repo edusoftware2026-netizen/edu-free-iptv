@@ -103,6 +103,10 @@ export function back() {
 
   const now = Date.now();
   if (now - lastBackAt < 2200) {
+    if (window.DesktopBridge?.quit) {
+      window.DesktopBridge.quit();
+      return;
+    }
     try { window.AndroidNativeApp?.exitApp?.(); } catch (_) { history.back(); }
     return;
   }

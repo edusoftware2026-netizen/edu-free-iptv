@@ -140,6 +140,7 @@ function boot() {
   const tvDevice = isTv();
   document.documentElement.classList.toggle('device-tv', tvDevice);
   document.documentElement.classList.toggle('device-mobile', !tvDevice);
+  document.documentElement.classList.toggle('device-desktop', !!window.DesktopBridge?.isDesktop);
 
   if (!window.Capacitor?.isNativePlatform?.() && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js').catch(() => {});

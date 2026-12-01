@@ -1,4 +1,7 @@
 node_modules/
+desktop/node_modules/
+desktop/dist/
+desktop/bin/*.exe
 npm-debug.log*
 android/.gradle/
 android/build/

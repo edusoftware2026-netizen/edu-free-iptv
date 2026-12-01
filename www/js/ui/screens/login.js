@@ -294,7 +294,7 @@ export default {
               </form>
 
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px">
-                <button type="button" class="btn btn--ghost btn--sm" id="login-remote" data-focusable style="width:100%;justify-content:center">${icon('wifi', 'icon icon--sm')} QR / Móvil</button>
+                ${window.DesktopBridge?.isDesktop ? '' : `<button type="button" class="btn btn--ghost btn--sm" id="login-remote" data-focusable style="width:100%;justify-content:center">${icon('wifi', 'icon icon--sm')} QR / Móvil</button>`}
                 <button type="button" class="btn btn--ghost btn--sm" id="login-speed" data-focusable style="width:100%;justify-content:center">${icon('play', 'icon icon--sm')} Test de red</button>
                 <button type="button" class="btn btn--ghost btn--sm" id="free-lists" data-focusable style="width:100%;justify-content:center">${icon('live', 'icon icon--sm')} Listas gratis</button>
                 <button type="button" class="btn btn--ghost btn--sm" id="login-legal" data-focusable style="width:100%;justify-content:center">${icon('info', 'icon icon--sm')} Términos</button>

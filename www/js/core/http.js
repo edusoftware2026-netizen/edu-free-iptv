@@ -100,6 +100,16 @@ export async function httpText(url, opts = {}) {
     headers: opts.headers || {},
   };
 
+  // 0) Windows Desktop (Electron): fetch directo en Node sin CORS ni Mixed Content
+  if (window.DesktopBridge?.fetchText) {
+    const res = await window.DesktopBridge.fetchText(url, options);
+    if (res?.ok) return res.body ?? '';
+    const err = new Error(res?.error || `HTTP ${res?.status ?? '?'}`);
+    err.status = res?.status || 0;
+    err.body = res?.body || '';
+    throw err;
+  }
+
   let lastError = null;
 
   // 1) Nativo asincrono

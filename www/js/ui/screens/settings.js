@@ -153,7 +153,7 @@ export default {
                 ${row('EDU-IPTV PRO', 'Versión v.1.0.0', `<span class="muted">Universal (TV / Móvil)</span>`)}
                 ${row('Arquitectura', 'WebView + ExoPlayer Media3', `<span class="muted">Capacitor</span>`)}
                 ${row('Soporte', 'Xtream Codes y listas M3U', `<span class="muted">HLS / TS / MP4</span>`)}
-                ${row('Control móvil (QR)', 'Enviar listas y controlar TV desde iPhone o Android', `
+                ${window.DesktopBridge?.isDesktop ? '' : row('Control móvil (QR)', 'Enviar listas y controlar TV desde iPhone o Android', `
                   <button class="btn btn--ghost btn--sm" data-focusable data-action="remote-qr">📱 Abrir QR</button>`)}
                 ${row('Legal', 'Condiciones de uso y privacidad local', `
                   <div style="display:flex;gap:8px">

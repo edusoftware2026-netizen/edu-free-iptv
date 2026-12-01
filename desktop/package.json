@@ -1,0 +1,49 @@
+{
+  "name": "edu-iptv-pro-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "EDU-IPTV PRO para Windows (Electron + mpv/FFmpeg)",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron .",
+    "build:win": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.eduardo.eduiptvpro.desktop",
+    "productName": "EDU-IPTV PRO",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "mpv-controller.js",
+      {
+        "from": "../www",
+        "to": "www"
+      }
+    ],
+    "extraResources": [
+      {
+        "from": "bin",
+        "to": "bin",
+        "filter": ["**/*"]
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis",
+        "portable"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    }
+  }
+}

@@ -62,6 +62,8 @@ export function flush() {
     const bridge = window.AndroidNativeApp;
     if (bridge && typeof bridge.writeLogBatch === 'function') {
       bridge.writeLogBatch(JSON.stringify(batch));
+    } else if (window.DesktopBridge?.writeLogBatch) {
+      window.DesktopBridge.writeLogBatch(batch);
     }
   } catch (_) {
     /* el log nunca debe romper la app */

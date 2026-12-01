@@ -1,0 +1,203 @@
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { MpvController } = require('./mpv-controller');
+
+let mainWin = null;
+let lastLayout = null;
+let mpv = null;
+
+function resolveWebIndex() {
+  const packaged = path.join(__dirname, 'www', 'index.html');
+  if (fs.existsSync(packaged)) return packaged;
+  return path.resolve(__dirname, '..', 'www', 'index.html');
+}
+
+function computePhysicalBounds() {
+  if (!mainWin || mainWin.isDestroyed()) return null;
+  const cb = mainWin.getContentBounds();
+  const disp = screen.getDisplayMatching(cb);
+  const scale = disp?.scaleFactor || 1;
+  if (!lastLayout || lastLayout.fullscreen) {
+    const b = disp?.bounds || cb;
+    return {
+      x: b.x * scale,
+      y: b.y * scale,
+      w: b.width * scale,
+      h: b.height * scale,
+      fullscreen: true,
+    };
+  }
+  return {
+    x: (cb.x + (lastLayout.x || 0)) * scale,
+    y: (cb.y + (lastLayout.y || 0)) * scale,
+    w: Math.max(120, lastLayout.w || cb.width) * scale,
+    h: Math.max(80, lastLayout.h || cb.height) * scale,
+    fullscreen: false,
+  };
+}
+
+function positionVideoWindow() {
+  const b = computePhysicalBounds();
+  if (b) mpv?.setBounds(b, !!b.fullscreen);
+}
+
+function createWindow() {
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  mainWin = new BrowserWindow({
+    width: Math.min(1366, workArea.width),
+    height: Math.min(820, workArea.height),
+    minWidth: 800,
+    minHeight: 540,
+    show: false,
+    backgroundColor: '#05050A',
+    autoHideMenuBar: true,
+    title: 'EDU-IPTV PRO',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+
+  mainWin.loadFile(resolveWebIndex());
+  mainWin.once('ready-to-show', () => {
+    mainWin.maximize();
+    mainWin.show();
+  });
+  mainWin.on('move', positionVideoWindow);
+  mainWin.on('resize', positionVideoWindow);
+  mainWin.on('maximize', () => setTimeout(positionVideoWindow, 80));
+  mainWin.on('unmaximize', () => setTimeout(positionVideoWindow, 80));
+  mainWin.on('minimize', () => mpv?.setVisible(false));
+  mainWin.on('restore', () => { mpv?.setVisible(true); positionVideoWindow(); });
+  mainWin.on('blur', () => mpv?.setOntop(false));
+  mainWin.on('focus', () => mpv?.setOntop(true));
+  mainWin.on('closed', () => {
+    mpv?.destroy();
+    mainWin = null;
+  });
+}
+
+mpv = new MpvController((type, data) => {
+  if (type === 'exitFullscreen' && mainWin && !mainWin.isDestroyed()) {
+    if (mainWin.isFullScreen()) mainWin.setFullScreen(false);
+    mainWin.focus();
+  }
+  if (mainWin && !mainWin.isDestroyed()) {
+    mainWin.webContents.send('player:event', { type, data });
+  }
+});
+
+ipcMain.handle('app:quit', () => {
+  mpv?.destroy();
+  app.quit();
+});
+
+function desktopLogPath() {
+  const dir = path.join(app.getPath('userData'), 'logs');
+  try { if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true }); } catch (_) {}
+  return path.join(dir, 'app.log');
+}
+
+ipcMain.handle('log:writeBatch', (_e, batch) => {
+  try {
+    if (!Array.isArray(batch) || !batch.length) return;
+    fs.appendFileSync(desktopLogPath(), batch.join('\n') + '\n', 'utf8');
+  } catch (_) {}
+});
+
+ipcMain.handle('log:read', () => {
+  try {
+    const p = desktopLogPath();
+    return fs.existsSync(p) ? fs.readFileSync(p, 'utf8') : '';
+  } catch (_) {
+    return '';
+  }
+});
+
+ipcMain.handle('log:clear', () => {
+  try {
+    const p = desktopLogPath();
+    if (fs.existsSync(p)) fs.unlinkSync(p);
+  } catch (_) {}
+});
+
+ipcMain.handle('http:fetchText', async (_event, url, opts = {}) => {
+  const timeout = Number(opts?.timeout || 25000);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: {
+        'User-Agent': 'EDU-IPTV-PRO/1.0 (Windows)',
+        Accept: '*/*',
+        ...(opts?.headers || {}),
+      },
+      redirect: 'follow',
+      signal: controller.signal,
+    });
+    const text = await res.text();
+    if (!res.ok) {
+      return { ok: false, status: res.status, error: `HTTP ${res.status}`, body: text };
+    }
+    return { ok: true, status: res.status, body: text };
+  } catch (err) {
+    return { ok: false, status: 0, error: err?.message || 'Error de red' };
+  } finally {
+    clearTimeout(timer);
+  }
+});
+
+ipcMain.handle('player:getInfo', () => mpv.getPaths());
+
+ipcMain.handle('player:play', async (_event, opts = {}) => {
+  const bounds = computePhysicalBounds();
+  await mpv.play({
+    url: opts.url,
+    startPositionMs: opts.startPositionMs || 0,
+    bounds,
+  });
+  return { ok: true };
+});
+
+ipcMain.handle('player:stop', async () => {
+  await mpv.stop();
+  return { ok: true };
+});
+
+ipcMain.handle('player:pause', async () => { await mpv.pause(); return { ok: true }; });
+ipcMain.handle('player:resume', async () => { await mpv.resume(); return { ok: true }; });
+ipcMain.handle('player:seek', async (_e, ms) => { await mpv.seek(ms); return { ok: true }; });
+
+ipcMain.handle('player:setLayout', async (_e, rect) => {
+  lastLayout = rect || { fullscreen: true };
+  if (mainWin && !mainWin.isDestroyed()) {
+    const wantFull = !!lastLayout.fullscreen;
+    if (mainWin.isFullScreen() !== wantFull) {
+      mainWin.setFullScreen(wantFull);
+    }
+  }
+  positionVideoWindow();
+  setTimeout(() => {
+    positionVideoWindow();
+    mpv?.setOntop(true);
+  }, 150);
+  return { ok: true };
+});
+
+ipcMain.handle('player:setVisibility', async (_e, visible) => {
+  await mpv.setVisible(!!visible);
+  return { ok: true };
+});
+
+ipcMain.handle('player:getPosition', async () => ({ positionMs: await mpv.getPositionMs() }));
+ipcMain.handle('player:getDuration', async () => ({ durationMs: await mpv.getDurationMs() }));
+ipcMain.handle('player:openVlc', (_e, url, title) => mpv.openVlcFallback(url, title));
+
+app.whenReady().then(createWindow);
+app.on('window-all-closed', () => {
+  mpv?.destroy();
+  app.quit();
+});
