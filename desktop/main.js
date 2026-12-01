@@ -61,6 +61,12 @@ function createWindow() {
   });
 
   mainWin.loadFile(resolveWebIndex());
+  mainWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWin.webContents.on('will-navigate', (event, targetUrl) => {
+    if (!String(targetUrl || '').startsWith('file://')) {
+      event.preventDefault();
+    }
+  });
   mainWin.once('ready-to-show', () => {
     mainWin.maximize();
     mainWin.show();

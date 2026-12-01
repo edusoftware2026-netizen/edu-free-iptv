@@ -734,8 +734,11 @@ export function openExitModal() {
     openExternalListsModal();
   });
 
-  m.root.querySelector('#btn-modal-logout')?.addEventListener('click', () => {
+  m.root.querySelector('#btn-modal-logout')?.addEventListener('click', async () => {
+    const id = store.state.profile?.id;
     m.close();
+    try { await window.Player?.stop?.({ silent: true }); } catch (_) {}
+    try { if (id) await DB.clear?.(id); } catch (_) {}
     store.resetProfile();
     navigate('/login', {}, { replace: true });
   });
@@ -1035,10 +1038,10 @@ export function openLegalModal(initialTab = 'terms') {
 
   const privacyHtml = `
     <div style="display:grid;gap:10px;font-size:0.86rem;line-height:1.55;color:var(--text-2)">
-      <p><strong style="color:var(--text)">1. Cero Recopilación Remota:</strong> EDU-IPTV PRO <strong>no recopila, transmite ni vende datos personales</strong> a servidores propios del desarrollador, ni incluye rastreadores de publicidad o analíticas de terceros.</p>
-      <p><strong style="color:var(--text)">2. Almacenamiento Local:</strong> Tus preferencias, perfil, favoritos, progreso y caché de catálogo se guardan únicamente en tu dispositivo (<code>localStorage</code> e <code>IndexedDB</code>), junto con un registro técnico local de diagnóstico.</p>
-      <p><strong style="color:var(--text)">3. Conexiones Directas:</strong> El permiso de Internet se usa exclusivamente para conectar directamente con los servidores M3U/Xtream/EPG que tú configures.</p>
-      <p><strong style="color:var(--text)">4. Eliminación de Datos:</strong> Puedes borrar toda tu información local en cualquier momento desde <strong>Ajustes → Cerrar sesión</strong> o limpiando los datos de la app en Android.</p>
+      <p><strong style="color:var(--text)">1. Sin telemetría ni anuncios:</strong> EDU-IPTV PRO no incluye rastreadores, publicidad ni cuentas en la nube del desarrollador. En Android y Windows Desktop se conecta directo a los servidores que tú indiques.</p>
+      <p><strong style="color:var(--text)">2. Puente opcional (QR a Distancia / Web):</strong> Si usas <em>QR a Distancia</em>, los datos enviados transitan por Cloudflare Workers con un código temporal (máx. 10 min) que <strong>se borra al instante</strong> tras entregarse al TV. En la versión Web/PWA, el proxy HTTPS solo reenvía la petición en tránsito sin guardarla.</p>
+      <p><strong style="color:var(--text)">3. Almacenamiento Local:</strong> Tus perfiles, favoritos, progreso y caché se guardan localmente en tu dispositivo (<code>localStorage</code> e <code>IndexedDB</code>).</p>
+      <p><strong style="color:var(--text)">4. Eliminación Total:</strong> Al pulsar <strong>Cerrar sesión</strong> se borran todos los perfiles, credenciales, favoritos, progreso y caché local.</p>
     </div>
   `;
 

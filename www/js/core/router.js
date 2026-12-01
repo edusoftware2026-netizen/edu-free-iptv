@@ -2,7 +2,7 @@
    Cada pantalla: { mount(root, params), unmount?(), onBack?(): boolean }
 */
 
-import { parseHash } from './util.js';
+import { parseHash, escapeHtml } from './util.js';
 import { Focus } from './focus.js';
 import { Player } from '../player/player.js';
 
@@ -75,7 +75,7 @@ export async function render() {
           <div class="empty">
             <div class="empty__icon">!</div>
             <h3>No se pudo abrir la pantalla</h3>
-            <p>${String(err?.message || err)}</p>
+            <p>${escapeHtml(String(err?.message || err))}</p>
             <button class="btn btn--primary" data-focusable onclick="location.hash='#/home'">Volver al inicio</button>
           </div>
         </div>

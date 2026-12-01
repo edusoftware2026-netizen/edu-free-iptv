@@ -35,8 +35,14 @@ function formatArg(arg) {
   return String(arg);
 }
 
+function redactSensitive(text) {
+  return String(text || '')
+    .replace(/(username|password|user|pass|token)=([^&\s]+)/gi, '$1=***')
+    .replace(/(https?:\/\/)([^:@\s]+):([^@\s]+)@/gi, '$1***:***@');
+}
+
 function line(level, tag, args) {
-  const message = args.map(formatArg).join(' ').slice(0, 2000);
+  const message = redactSensitive(args.map(formatArg).join(' ')).slice(0, 2000);
   const stamp = new Date().toISOString();
   return `[${stamp}] [${level}] [${tag}] ${message}`;
 }

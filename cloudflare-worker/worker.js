@@ -15,6 +15,23 @@ function json(data, status = 200) {
   });
 }
 
+function isAllowedProxyOrigin(origin) {
+  if (!origin) return true;
+  return /^https:\/\/([a-z0-9-]+\.)?edu-free-iptv\.pages\.dev$/i.test(origin)
+    || /^https:\/\/edu-iptv-relay\.eduvc71\.workers\.dev$/i.test(origin)
+    || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin);
+}
+
+function isBlockedTargetHost(hostname) {
+  const h = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  if (!h || h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true;
+  if (h === '::1' || h.startsWith('fe80:') || h.startsWith('fc') || h.startsWith('fd')) return true;
+  if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h) || /^169\.254\./.test(h) || h === '0.0.0.0') return true;
+  const m172 = h.match(/^172\.(\d+)\./);
+  if (m172 && Number(m172[1]) >= 16 && Number(m172[1]) <= 31) return true;
+  return false;
+}
+
 function genCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const arr = new Uint8Array(6);
@@ -134,8 +151,10 @@ export default {
     }
 
     if (request.method === 'POST' && url.pathname === '/api/send') {
+      const rawBody = await request.text();
+      if (rawBody.length > 16384) return json({ ok: false, error: 'Payload demasiado grande' }, 413);
       let body;
-      try { body = await request.json(); } catch (_) { return json({ ok: false, error: 'JSON inválido' }, 400); }
+      try { body = JSON.parse(rawBody); } catch (_) { return json({ ok: false, error: 'JSON inválido' }, 400); }
       const code = String(body?.code || '').trim().toUpperCase();
       if (!code) return json({ ok: false, error: 'Falta el código' }, 400);
 
@@ -167,9 +186,20 @@ export default {
     }
 
     if (request.method === 'GET' && url.pathname === '/api/proxy') {
+      const origin = request.headers.get('Origin') || '';
+      if (!isAllowedProxyOrigin(origin)) {
+        return json({ ok: false, error: 'Origen no permitido' }, 403);
+      }
       const target = url.searchParams.get('url') || '';
-      if (!target || !/^https?:\/\//i.test(target)) {
+      let parsedTarget;
+      try {
+        parsedTarget = new URL(target);
+        if (!/^https?:$/i.test(parsedTarget.protocol)) throw new Error('protocolo');
+      } catch (_) {
         return json({ ok: false, error: 'URL inválida' }, 400);
+      }
+      if (isBlockedTargetHost(parsedTarget.hostname)) {
+        return json({ ok: false, error: 'Destino no permitido' }, 403);
       }
       try {
         const reqHeaders = { 'User-Agent': 'EDU-IPTV-PRO/1.0', Accept: '*/*' };

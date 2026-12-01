@@ -6,10 +6,14 @@ En **EDU-IPTV PRO** respetamos tu privacidad. Esta Política de Privacidad expli
 
 ---
 
-## 1. Datos que NO recopilamos
-* **EDU-IPTV PRO no recopila, transmite ni vende datos personales** a servidores propios del desarrollador.
+## 1. Datos que NO recopilamos ni almacenamos en la nube
+* **EDU-IPTV PRO no crea cuentas de usuario ni almacena perfiles, listas o historiales de reproducción en bases de datos del desarrollador.**
 * La aplicación **no contiene rastreadores de publicidad (Ads), analíticas de terceros ni telemetría remota**.
-* No tenemos acceso a tus listas M3U, URLs de servidores Xtream, usuarios, contraseñas ni historial de reproducción.
+* Cuando usas la app en **Android TV, Móvil Android o Windows Desktop**, tus listas M3U y credenciales Xtream se conectan directamente desde tu dispositivo hacia los servidores que tú configures.
+
+## 1.1 Uso opcional de servicios puente en Cloudflare (QR a Distancia y Versión Web)
+* **Carga por QR a Distancia (opcional):** Si eliges generar un código QR a distancia, el texto que envíes desde el teléfono (URL M3U o credenciales Xtream) transita temporalmente por nuestro servicio puente en **Cloudflare Workers** (`edu-iptv-relay.eduvc71.workers.dev`) usando un código efímero de 6 caracteres. Ese dato expira automáticamente (máx. 5–10 minutos) y **se elimina inmediatamente** en el instante en que el TV lo descarga.
+* **Versión Web / PWA (opcional):** En navegadores web (donde el navegador bloquea peticiones `http://` o sin cabeceras CORS), las consultas de listas/streams pueden pasar en tránsito por el proxy HTTPS de Cloudflare Workers sin almacenarse en disco ni en registros permanentes.
 
 ## 2. Datos almacenados localmente en tu dispositivo
 Para funcionar correctamente, la aplicación guarda información **únicamente de forma local** en tu dispositivo:

@@ -228,7 +228,12 @@ class Store {
 
   resetProfile() {
     this.state.profile = null;
+    this.state.freeProfile = null;
+    this.state.premiumProfile = null;
+    this.state.externalProfiles = [];
     this.state.account = null;
+    this.state.favorites = {};
+    this.state.progress = {};
     this.state.catalogs = { live: [], movies: [], series: [] };
     this.state.categories = { live: [], movies: [], series: [] };
     this.state.counts = { live: 0, movies: 0, series: 0 };

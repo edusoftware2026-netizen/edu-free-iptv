@@ -289,7 +289,7 @@ export default {
       if (name === 'logout') {
         const yes = await confirmDialog({
           title: 'Cerrar sesion',
-          message: 'Se eliminaran el perfil, los favoritos y el progreso guardado en este dispositivo. El catalogo tambien se borrara.',
+          message: 'Se eliminaran todos los perfiles, credenciales, favoritos y el progreso guardado en este dispositivo. El catalogo tambien se borrara.',
           confirmText: 'Cerrar sesion',
           danger: true,
         });
