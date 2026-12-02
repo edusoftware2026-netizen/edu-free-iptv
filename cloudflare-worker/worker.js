@@ -202,7 +202,7 @@ export default {
         return json({ ok: false, error: 'Destino no permitido' }, 403);
       }
       try {
-        const reqHeaders = { 'User-Agent': 'EDU-IPTV-PRO/1.0', Accept: '*/*' };
+        const reqHeaders = { 'User-Agent': 'Free-IPTV-Pro/2.0 (Android)', Accept: '*/*' };
         const range = request.headers.get('Range');
         if (range) reqHeaders['Range'] = range;
         const upstream = await fetch(target, {
