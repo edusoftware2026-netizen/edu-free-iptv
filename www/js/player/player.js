@@ -617,7 +617,7 @@ export async function play(item, options = {}) {
         ? { x: cssBox.left, y: cssBox.top, w: cssBox.width, h: cssBox.height, fullscreen: false }
         : null;
 
-      if (engine === 'external') {
+      if (engine === 'external' || isHeavyContainer(url)) {
         current = {
           item: item || null,
           url,
