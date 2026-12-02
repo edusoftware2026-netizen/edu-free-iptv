@@ -126,7 +126,7 @@ export async function httpText(url, opts = {}) {
     return await viaFetch(url, options);
   } catch (err) {
     lastError = err;
-    if (err.status) throw err;
+    if (err.status && window.Capacitor?.isNativePlatform?.()) throw err;
   }
 
   // 2.5) Proxy local/web o Cloudflare en navegador (iPhone, Mac, Windows; solo fuera de Capacitor nativo)

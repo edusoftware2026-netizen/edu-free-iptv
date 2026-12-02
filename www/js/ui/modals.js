@@ -1128,7 +1128,7 @@ export async function openRemoteControlModal() {
         <span style="color:var(--muted);font-size:0.85rem">${savedRelay ? 'Generando código...' : 'Ingresa la URL de tu Cloudflare Worker abajo'}</span>
       </div>
       <div id="cloud-code-box" style="display:none;background:rgba(255,255,255,0.04);border:1px solid var(--line);border-radius:12px;padding:10px 14px;width:100%">
-        <div style="font-size:0.74rem;color:var(--muted)">Código temporal (expira en 10 min)</div>
+        <div style="font-size:0.74rem;color:var(--muted)">Código temporal (expira en 15 min)</div>
         <div id="cloud-code-val" style="font-family:var(--mono);font-size:1.35rem;font-weight:800;letter-spacing:0.18em;color:var(--accent);margin-top:2px"></div>
         <div id="cloud-status" style="font-size:0.75rem;color:var(--muted);margin-top:4px">Esperando lista desde Internet...</div>
       </div>
