@@ -146,8 +146,8 @@ export default {
 
     if (request.method === 'POST' && url.pathname === '/api/create') {
       const code = genCode();
-      await env.RELAY_KV.put(`sess:${code}`, JSON.stringify({ status: 'waiting' }), { expirationTtl: 600 });
-      return json({ ok: true, code, expiresIn: 600 });
+      await env.RELAY_KV.put(`sess:${code}`, JSON.stringify({ status: 'waiting' }), { expirationTtl: 900 });
+      return json({ ok: true, code, expiresIn: 900 });
     }
 
     if (request.method === 'POST' && url.pathname === '/api/send') {
@@ -155,11 +155,11 @@ export default {
       if (rawBody.length > 16384) return json({ ok: false, error: 'Payload demasiado grande' }, 413);
       let body;
       try { body = JSON.parse(rawBody); } catch (_) { return json({ ok: false, error: 'JSON inválido' }, 400); }
-      const code = String(body?.code || '').trim().toUpperCase();
+      const code = String(body?.code || '').trim().toUpperCase().replace(/[^A-Z0-9]/g, '');
       if (!code) return json({ ok: false, error: 'Falta el código' }, 400);
 
       const existing = await env.RELAY_KV.get(`sess:${code}`);
-      if (!existing) return json({ ok: false, error: 'Código no encontrado o expirado' }, 404);
+      if (!existing) return json({ ok: false, error: 'Código no encontrado o expirado. Genera un QR nuevo en el TV.' }, 404);
 
       const payload = body.type === 'load_xtream'
         ? { type: 'load_xtream', server: body.server, username: body.username, password: body.password }
@@ -217,7 +217,12 @@ export default {
           const base = upstream.url || target;
           const rewritten = text.split(/\r?\n/).map((line) => {
             const trimmed = line.trim();
-            if (!trimmed || trimmed.startsWith('#')) return line;
+            if (!trimmed) return line;
+            if (trimmed.startsWith('#')) {
+              return line.replace(/URI="([^"]+)"/gi, (_m, uri) => {
+                try { return `URI="${new URL(uri, base).href}"`; } catch (_) { return `URI="${uri}"`; }
+              });
+            }
             try { return new URL(trimmed, base).href; } catch (_) { return line; }
           }).join('\n');
           return new Response(rewritten, {

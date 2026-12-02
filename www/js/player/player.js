@@ -352,7 +352,10 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
 
   const isHls = /\.m3u8(\?|$)/i.test(url) || url.includes('.m3u');
   const isTs = /\.ts(\?|$)/i.test(url);
-  if (isHls && Hls?.isSupported?.()) {
+  const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent || '');
+  if (isHls && isSafari && video.canPlayType('application/vnd.apple.mpegurl')) {
+    video.src = wrapWebProxyUrl(url, forceProxy);
+  } else if (isHls && Hls?.isSupported?.()) {
     const BaseLoader = Hls.DefaultConfig.loader;
     class ProxyLoader extends BaseLoader {
       load(context, config, callbacks) {
