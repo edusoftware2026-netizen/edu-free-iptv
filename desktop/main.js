@@ -197,7 +197,7 @@ ipcMain.handle('player:seek', async (_e, ms) => { await mpv.seek(ms); return { o
 
 ipcMain.handle('player:setLayout', async (_e, rect) => {
   lastLayout = rect || { fullscreen: true };
-  if (mainWin && !mainWin.isDestroyed()) {
+  if (mainWin && !mainWin.isDestroyed() && mpv?.getPaths?.().hasMpv) {
     const wantFull = !!lastLayout.fullscreen;
     if (mainWin.isFullScreen() !== wantFull) {
       mainWin.setFullScreen(wantFull);
@@ -218,7 +218,15 @@ ipcMain.handle('player:setVisibility', async (_e, visible) => {
 
 ipcMain.handle('player:getPosition', async () => ({ positionMs: await mpv.getPositionMs() }));
 ipcMain.handle('player:getDuration', async () => ({ durationMs: await mpv.getDurationMs() }));
-ipcMain.handle('player:openVlc', (_e, url, title) => mpv.openVlcFallback(url, title));
+ipcMain.handle('player:openVlc', (_e, url, title, box) => {
+  if (box && !box.fullscreen && box.w > 0 && box.h > 0) {
+    lastLayout = { x: box.x, y: box.y, w: box.w, h: box.h, fullscreen: false };
+  } else {
+    lastLayout = { fullscreen: true };
+  }
+  const absBounds = computePhysicalBounds();
+  return mpv.openVlcFallback(url, title, absBounds);
+});
 
 app.whenReady().then(createWindow);
 app.on('window-all-closed', () => {

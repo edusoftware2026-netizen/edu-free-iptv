@@ -19,7 +19,7 @@ contextBridge.exposeInMainWorld('DesktopBridge', {
     setVisibility: (visible) => ipcRenderer.invoke('player:setVisibility', visible),
     getCurrentPosition: () => ipcRenderer.invoke('player:getPosition'),
     getDuration: () => ipcRenderer.invoke('player:getDuration'),
-    openVlc: (url, title) => ipcRenderer.invoke('player:openVlc', url, title),
+    openVlc: (url, title, bounds) => ipcRenderer.invoke('player:openVlc', url, title, bounds),
     onEvent: (cb) => {
       const handler = (_e, payload) => cb(payload);
       ipcRenderer.on('player:event', handler);

@@ -290,7 +290,7 @@ class MpvController {
     }
   }
 
-  async openVlcFallback(url, title) {
+  async openVlcFallback(url, title, bounds = null) {
     const { vlcPath } = this.getPaths();
     if (!vlcPath) return false;
 
@@ -342,12 +342,23 @@ class MpvController {
     });
     this.vlcProc = proc;
     if (process.platform === 'darwin') {
-      setTimeout(() => {
+      const applyVlcBounds = () => {
         if (this.vlcProc !== proc) return;
+        const scriptLines = ['tell application "VLC"', 'activate'];
+        if (bounds && !bounds.fullscreen && bounds.w > 0 && bounds.h > 0) {
+          const left = Math.round(bounds.x);
+          const top = Math.round(bounds.y);
+          const right = Math.round(bounds.x + bounds.w);
+          const bottom = Math.round(bounds.y + bounds.h);
+          scriptLines.push(`try`, `set bounds of front window to {${left}, ${top}, ${right}, ${bottom}}`, `end try`);
+        }
+        scriptLines.push('end tell');
         try {
-          spawn('osascript', ['-e', 'tell application "VLC" to activate'], { stdio: 'ignore' });
+          spawn('osascript', ['-e', scriptLines.join('\n')], { stdio: 'ignore' });
         } catch (_) {}
-      }, 350);
+      };
+      setTimeout(applyVlcBounds, 450);
+      setTimeout(applyVlcBounds, 1150);
       proc.on('exit', () => {
         if (this.vlcProc === proc) {
           this.vlcProc = null;

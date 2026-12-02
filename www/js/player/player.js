@@ -586,6 +586,11 @@ export async function play(item, options = {}) {
         Logger.warn('Player', 'mpv desktop fallo, usando web', err?.message || err);
       }
     } else if (info?.hasVlc) {
+      layout = options.layout || null;
+      const cssBox = layout ? toCssBox(layout) : null;
+      const vlcBox = cssBox
+        ? { x: cssBox.left, y: cssBox.top, w: cssBox.width, h: cssBox.height, fullscreen: false }
+        : null;
       current = {
         item: item || null,
         url,
@@ -595,7 +600,7 @@ export async function play(item, options = {}) {
         startedAt: Date.now(),
       };
       emit('start', { item: current.item, url, live, mode: 'desktop' });
-      await dp.openVlc(url, title);
+      await dp.openVlc(url, title, vlcBox);
       Logger.info('DesktopPlayer', `Reproduciendo en VLC: ${title} (${live ? 'Live' : 'VOD'})`);
       if (item) store.setLastChannel(item);
       releaseStartLock();
