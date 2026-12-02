@@ -17,7 +17,9 @@ class MpvController {
   constructor(onEvent) {
     this.onEvent = onEvent || (() => {});
     this.proc = null;
-    this.pipePath = `\\\\.\\pipe\\edu-iptv-mpv-${process.pid}`;
+    this.pipePath = process.platform === 'win32'
+      ? `\\\\.\\pipe\\edu-iptv-mpv-${process.pid}`
+      : path.join(os.tmpdir(), `edu-iptv-mpv-${process.pid}.sock`);
     this.socket = null;
     this.reqId = 1;
     this.pending = new Map();
@@ -26,6 +28,26 @@ class MpvController {
   }
 
   getPaths() {
+    if (process.platform === 'darwin') {
+      const resBin = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'mpv') : '';
+      const localBin = path.join(__dirname, 'bin', 'mpv');
+      const mpvPath = findBinary([
+        resBin,
+        localBin,
+        '/opt/homebrew/bin/mpv',
+        '/usr/local/bin/mpv',
+        '/Applications/mpv.app/Contents/MacOS/mpv',
+      ]);
+
+      const vlcPath = findBinary([
+        '/Applications/VLC.app/Contents/MacOS/VLC',
+        '/opt/homebrew/bin/vlc',
+        '/usr/local/bin/vlc',
+      ]);
+
+      return { mpvPath, vlcPath, hasMpv: !!mpvPath, hasVlc: !!vlcPath };
+    }
+
     const resBin = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'mpv.exe') : '';
     const localBin = path.join(__dirname, 'bin', 'mpv.exe');
     const mpvPath = findBinary([
@@ -284,6 +306,9 @@ class MpvController {
 
   async destroy() {
     this.cleanupSocket();
+    if (process.platform !== 'win32') {
+      try { if (fs.existsSync(this.pipePath)) fs.unlinkSync(this.pipePath); } catch (_) {}
+    }
     if (this.proc) {
       try { this.proc.kill(); } catch (_) {}
       this.proc = null;
