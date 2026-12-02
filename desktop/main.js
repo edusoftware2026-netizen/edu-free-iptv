@@ -17,7 +17,7 @@ function computePhysicalBounds() {
   if (!mainWin || mainWin.isDestroyed()) return null;
   const cb = mainWin.getContentBounds();
   const disp = screen.getDisplayMatching(cb);
-  const scale = disp?.scaleFactor || 1;
+  const scale = process.platform === 'win32' ? (disp?.scaleFactor || 1) : 1;
   if (!lastLayout || lastLayout.fullscreen) {
     const b = disp?.bounds || cb;
     return {

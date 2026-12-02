@@ -89,15 +89,14 @@ class MpvController {
       );
     } catch (_) {}
 
+    const isWin = process.platform === 'win32';
     const args = [
       '--idle=yes',
       '--keep-open=no',
       '--hwdec=auto-safe',
-      '--vo=gpu',
+      ...(isWin ? ['--vo=gpu', '--show-in-taskbar=no', '--no-taskbar-progress'] : []),
       '--no-border',
       '--ontop',
-      '--show-in-taskbar=no',
-      '--no-taskbar-progress',
       '--osc=yes',
       '--script-opts=osc-layout=bottombar,osc-seekbarstyle=bar,osc-hidetimeout=2500,osc-fadeduration=200',
       '--no-osd-bar',
@@ -213,7 +212,7 @@ class MpvController {
 
   async play({ url, startPositionMs = 0, bounds }) {
     const ok = await this.ensureStarted(bounds);
-    if (!ok) throw new Error('mpv.exe no encontrado');
+    if (!ok) throw new Error('mpv no encontrado');
     if (bounds) await this.setBounds(bounds, !!bounds.fullscreen);
     await this.command(['set_property', 'window-minimized', false]).catch(() => {});
     await this.command(['set_property', 'ontop', true]).catch(() => {});
