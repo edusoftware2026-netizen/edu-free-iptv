@@ -310,21 +310,42 @@ function destroyWeb() {
   web = null;
 }
 
+function toCssBox(box) {
+  if (!box) return null;
+  if (typeof box.width === 'number' && typeof box.left === 'number' && box.width > 0 && box.height > 0) {
+    return {
+      left: Math.max(0, Math.round(box.left)),
+      top: Math.max(0, Math.round(box.top)),
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+    };
+  }
+  if (typeof box.w === 'number' && typeof box.h === 'number' && box.w > 0 && box.h > 0) {
+    const dpr = window.devicePixelRatio || 1;
+    return {
+      left: Math.max(0, Math.round((box.x || 0) / dpr)),
+      top: Math.max(0, Math.round((box.y || 0) / dpr)),
+      width: Math.round(box.w / dpr),
+      height: Math.round(box.h / dpr),
+    };
+  }
+  return null;
+}
+
 async function ensureWebOverlay(title, targetLayout = null) {
   destroyWeb();
   const root = document.createElement('div');
   root.className = 'web-player';
-  const dpr = window.devicePixelRatio || 1;
-  const useBox = targetLayout && !fullscreen;
+  const cssBox = !fullscreen ? toCssBox(targetLayout) : null;
 
-  if (useBox) {
+  if (cssBox) {
     root.style.position = 'fixed';
-    root.style.left = Math.round(targetLayout.x / dpr) + 'px';
-    root.style.top = Math.round(targetLayout.y / dpr) + 'px';
+    root.style.left = cssBox.left + 'px';
+    root.style.top = cssBox.top + 'px';
     root.style.right = 'auto';
     root.style.bottom = 'auto';
-    root.style.width = Math.round(targetLayout.w / dpr) + 'px';
-    root.style.height = Math.round(targetLayout.h / dpr) + 'px';
+    root.style.width = cssBox.width + 'px';
+    root.style.height = cssBox.height + 'px';
     root.style.overflow = 'hidden';
     root.style.zIndex = '15';
   } else {
@@ -336,7 +357,7 @@ async function ensureWebOverlay(title, targetLayout = null) {
   }
 
   root.innerHTML = `
-    <div class="web-player__bar${useBox ? ' hidden' : ''}">
+    <div class="web-player__bar${cssBox ? ' hidden' : ''}">
       <div class="web-player__title">${escapeHtml(title || '')}</div>
       <button class="btn btn--ghost btn--icon" data-web-close aria-label="Cerrar">✕</button>
     </div>
@@ -350,11 +371,11 @@ async function ensureWebOverlay(title, targetLayout = null) {
   return web;
 }
 
-async function playWeb({ url, title, live, startPosition = 0, layout: targetLayout = null, forceProxy = false }) {
+async function playWeb({ url, title, live, startPosition = 0, layout: targetLayout = null, forceProxy = false, triedAlt = false }) {
   const { video } = await ensureWebOverlay(title, targetLayout || layout);
   const Hls = window.Hls || await loadScript('vendor/hls.min.js', 'Hls').catch(() => null);
 
-  const isHls = /\.m3u8(\?|$)/i.test(url) || url.includes('.m3u');
+  const isHls = /\.m3u8(\?|$)/i.test(url);
   const isTs = /\.ts(\?|$)/i.test(url);
   const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent || '');
   if (isHls && isSafari && video.canPlayType('application/vnd.apple.mpegurl')) {
@@ -381,11 +402,27 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
     hls.on(Hls.Events.ERROR, (_evt, data) => {
       if (!data?.fatal) return;
       Logger.warn('HLS', data.details || 'Error fatal');
+      if (data.details === 'manifestParsingError' && !triedAlt) {
+        const alt = alternateUrl(url);
+        if (alt) {
+          Logger.info('HLS', 'manifestParsingError -> probando formato alternativo (.ts)');
+          playWeb({ url: alt, title, live, startPosition, layout: targetLayout, forceProxy, triedAlt: true }).catch(() => {});
+          return;
+        }
+      }
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
         if (!forceProxy && !window.DesktopBridge) {
           Logger.info('HLS', 'Reintentando via proxy CORS/HTTPS...');
-          playWeb({ url, title, live, startPosition, layout: targetLayout, forceProxy: true }).catch(() => {});
+          playWeb({ url, title, live, startPosition, layout: targetLayout, forceProxy: true, triedAlt }).catch(() => {});
           return;
+        }
+        if (!triedAlt) {
+          const alt = alternateUrl(url);
+          if (alt) {
+            Logger.info('HLS', 'Error de red -> probando formato alternativo (.ts)');
+            playWeb({ url: alt, title, live, startPosition, layout: targetLayout, forceProxy, triedAlt: true }).catch(() => {});
+            return;
+          }
         }
         try { hls.startLoad(); return; } catch (_) {}
       }
@@ -403,6 +440,16 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
     if (mpegts?.isSupported?.()) {
       mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: !!live, url: streamUrl });
       mpegtsPlayer.attachMediaElement(video);
+      mpegtsPlayer.on(mpegts.Events.ERROR, () => {
+        if (!triedAlt) {
+          const alt = alternateUrl(url);
+          if (alt) {
+            playWeb({ url: alt, title, live, startPosition, layout: targetLayout, forceProxy, triedAlt: true }).catch(() => {});
+            return;
+          }
+        }
+        emit('error', { message: 'No se pudo reproducir el canal (TS)' });
+      });
       mpegtsPlayer.load();
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // Safari iOS (sin MSE): intentar equivalente .m3u8 nativo
