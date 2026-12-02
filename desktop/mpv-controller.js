@@ -1,8 +1,11 @@
 const { spawn } = require('node:child_process');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
+const http = require('node:http');
 const net = require('node:net');
 const os = require('node:os');
 const path = require('node:path');
+const { Readable } = require('node:stream');
 
 function findBinary(candidates) {
   for (const p of candidates) {
@@ -25,6 +28,9 @@ class MpvController {
     this.pending = new Map();
     this.buffer = '';
     this.vlcProc = null;
+    this.proxyServer = null;
+    this.proxyPort = 0;
+    this.proxyStreams = new Map();
   }
 
   getPaths() {
@@ -290,6 +296,117 @@ class MpvController {
     }
   }
 
+  ensureLocalProxy() {
+    if (this.proxyServer && this.proxyPort > 0) {
+      return Promise.resolve(this.proxyPort);
+    }
+    return new Promise((resolve, reject) => {
+      const server = http.createServer(async (req, res) => {
+        const reqUrl = new URL(req.url || '/', 'http://127.0.0.1');
+        const parts = reqUrl.pathname.split('/').filter(Boolean);
+        const token = (parts[1] || '').replace(/\.[a-z0-9]{2,5}$/i, '');
+        const target = this.proxyStreams.get(token);
+        if (!target) {
+          res.writeHead(404);
+          res.end('Not found');
+          return;
+        }
+        const controller = new AbortController();
+        req.on('close', () => controller.abort());
+        try {
+          const headers = {
+            'User-Agent': 'Free-IPTV-Pro/2.0 (Android)',
+            Accept: '*/*',
+          };
+          if (req.headers.range) headers.Range = req.headers.range;
+          const upstream = await fetch(target, {
+            method: 'GET',
+            headers,
+            redirect: 'follow',
+            signal: controller.signal,
+          });
+          const ct = upstream.headers.get('content-type') || 'application/octet-stream';
+          const isM3u8 = /mpegurl/i.test(ct) || /\.m3u8(\?|$)/i.test(target);
+          if (isM3u8 && upstream.ok) {
+            const text = await upstream.text();
+            const base = upstream.url || target;
+            const rewritten = text.split(/\r?\n/).map((line) => {
+              const trimmed = line.trim();
+              if (!trimmed) return line;
+              if (trimmed.startsWith('#')) {
+                return line.replace(/URI="([^"]+)"/gi, (_m, uri) => {
+                  try {
+                    const abs = new URL(uri, base).href;
+                    return `URI="${this.registerMaskedStream(abs, false)}"`;
+                  } catch (_) {
+                    return `URI="${uri}"`;
+                  }
+                });
+              }
+              try {
+                const abs = new URL(trimmed, base).href;
+                return this.registerMaskedStream(abs, false);
+              } catch (_) {
+                return line;
+              }
+            }).join('\n');
+            res.writeHead(upstream.status, {
+              'Content-Type': ct,
+              'Cache-Control': 'no-store',
+            });
+            res.end(rewritten);
+            return;
+          }
+
+          const respHeaders = {
+            'Content-Type': ct,
+            'Cache-Control': 'no-store',
+          };
+          for (const h of ['content-range', 'accept-ranges', 'content-length']) {
+            const val = upstream.headers.get(h);
+            if (val) respHeaders[h] = val;
+          }
+          res.writeHead(upstream.status, respHeaders);
+          if (!upstream.body) {
+            res.end();
+            return;
+          }
+          const nodeStream = Readable.fromWeb(upstream.body);
+          nodeStream.on('error', () => {
+            if (!res.writableEnded) res.end();
+          });
+          nodeStream.pipe(res);
+        } catch (_) {
+          if (!res.headersSent) res.writeHead(502);
+          if (!res.writableEnded) res.end();
+        }
+      });
+      server.on('error', reject);
+      server.listen(0, '127.0.0.1', () => {
+        this.proxyServer = server;
+        this.proxyPort = server.address().port;
+        resolve(this.proxyPort);
+      });
+    });
+  }
+
+  registerMaskedStream(targetUrl, resetPrevious = true) {
+    if (resetPrevious) {
+      this.proxyStreams.clear();
+    } else if (this.proxyStreams.size > 400) {
+      const oldestKey = this.proxyStreams.keys().next().value;
+      if (oldestKey) this.proxyStreams.delete(oldestKey);
+    }
+    const token = crypto.randomBytes(8).toString('hex');
+    this.proxyStreams.set(token, targetUrl);
+    let ext = '.ts';
+    try {
+      const m = new URL(targetUrl).pathname.match(/\.(m3u8|ts|mp4|mkv|avi|mov|flv|webm)$/i);
+      if (m) ext = `.${m[1].toLowerCase()}`;
+    } catch (_) {}
+    return `http://127.0.0.1:${this.proxyPort}/stream/${token}${ext}`;
+  }
+
   async openVlcFallback(url, title, bounds = null) {
     const { vlcPath } = this.getPaths();
     if (!vlcPath) return false;
@@ -327,9 +444,20 @@ class MpvController {
       this.vlcProc = null;
       try { prev.kill(); } catch (_) {}
     }
+
+    let vlcTargetUrl = finalUrl;
+    if (/^https?:\/\//i.test(finalUrl)) {
+      try {
+        await this.ensureLocalProxy();
+        vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
+      } catch (_) {}
+    }
+
+    const safeTitle = String(title || 'EDU-IPTV PRO').replace(/[\r\n]/g, ' ').trim() || 'EDU-IPTV PRO';
     const commonArgs = [
-      finalUrl,
-      `--meta-title=${title || 'EDU-IPTV PRO'}`,
+      vlcTargetUrl,
+      `--meta-title=${safeTitle}`,
+      '--no-video-title-show',
       '--http-user-agent=Free-IPTV-Pro/2.0 (Android)',
       '--http-reconnect',
     ];
@@ -383,6 +511,12 @@ class MpvController {
     if (this.vlcProc) {
       try { this.vlcProc.kill(); } catch (_) {}
       this.vlcProc = null;
+    }
+    this.proxyStreams.clear();
+    if (this.proxyServer) {
+      try { this.proxyServer.close(); } catch (_) {}
+      this.proxyServer = null;
+      this.proxyPort = 0;
     }
   }
 }
