@@ -29,15 +29,16 @@ class MpvController {
 
   getPaths() {
     if (process.platform === 'darwin') {
+      const useMpv = process.env.EDU_USE_MPV === '1';
       const resBin = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'mpv') : '';
       const localBin = path.join(__dirname, 'bin', 'mpv');
-      const mpvPath = findBinary([
+      const mpvPath = useMpv ? findBinary([
         resBin,
         localBin,
         '/opt/homebrew/bin/mpv',
         '/usr/local/bin/mpv',
         '/Applications/mpv.app/Contents/MacOS/mpv',
-      ]);
+      ]) : '';
 
       const vlcPath = findBinary([
         '/Applications/VLC.app/Contents/MacOS/VLC',
