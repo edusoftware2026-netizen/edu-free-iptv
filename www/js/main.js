@@ -16,7 +16,7 @@ import Live from './ui/screens/live.js';
 import Movies from './ui/screens/movies.js';
 import Series from './ui/screens/series.js';
 import Search from './ui/screens/search.js';
-import Settings from './ui/screens/settings.js';
+import Settings, { openSettingsModal } from './ui/screens/settings.js';
 import Detail from './ui/screens/detail.js';
 
 function applySettings(state) {
@@ -43,6 +43,10 @@ function bindGlobalClicks() {
     if (go) {
       event.preventDefault();
       const target = go.dataset.go;
+      if (target === '/settings' && Player.getCurrent()) {
+        openSettingsModal();
+        return;
+      }
       if (target) navigate(target);
       return;
     }

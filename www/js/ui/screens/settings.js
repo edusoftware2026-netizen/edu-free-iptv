@@ -1,4 +1,5 @@
 import { store } from '../../core/store.js';
+import { XtreamClient } from '../../core/xtream.js';
 import { clearCatalog, refreshCatalog } from '../../core/catalog.js';
 import { navigate } from '../../core/router.js';
 import { Focus } from '../../core/focus.js';
@@ -22,18 +23,36 @@ function switchControl(key, on) {
   return `<button class="switch${on ? ' is-on' : ''}" data-focusable data-switch="${key}" role="switch" aria-checked="${on}"></button>`;
 }
 
-export default {
-  async mount(root) {
+const SettingsScreen = {
+  async mount(root, params = {}) {
     if (!store.state.profile) {
       navigate('/login', {}, { replace: true });
       return;
     }
     this.root = root;
+    this.embedded = !!params?.embedded;
+    this.onCloseEmbedded = params?.onClose || null;
     this.handlers = [];
     this.rootBound = false;
     this.hw = await Player.evaluateHardware().catch(() => null);
     this.paint();
-    Focus.attach(root);
+    if (!this.embedded) Focus.attach(root);
+
+    if (store.state.profile?.type === 'xtream') {
+      new XtreamClient(store.state.profile).account().then((acc) => {
+        if (!acc || !this.root?.isConnected) return;
+        store.set({ account: acc });
+        const connEl = this.root.querySelector('#settings-connections');
+        if (connEl) {
+          const maxC = Number(acc.maxConnections || 0);
+          const rawA = Number(acc.activeConnections ?? 0);
+          const actC = (acc.auth || String(acc.status || '').toLowerCase() === 'active' || !!Player.getCurrent())
+            ? Math.max(1, rawA)
+            : rawA;
+          connEl.textContent = `${maxC > 0 ? Math.min(maxC, actC) : actC} / ${maxC > 0 ? maxC : '?'}`;
+        }
+      }).catch(() => {});
+    }
   },
 
   paint() {
@@ -45,13 +64,18 @@ export default {
     const user = profile?.type === 'xtream' ? profile.username : 'Lista M3U';
     const status = profile?.type === 'xtream' ? (account?.status || '—') : 'Free';
     const exp = profile?.type === 'xtream' ? (account?.expDate ? fmtDate(account.expDate) : '—') : 'Sin vencimiento';
-    const connections = profile?.type === 'xtream' ? `${account?.activeConnections ?? 0} / ${account?.maxConnections || '?'}` : '—';
+    let connections = '—';
+    if (profile?.type === 'xtream') {
+      const maxConn = Number(account?.maxConnections || 0);
+      const rawActive = Number(account?.activeConnections ?? 0);
+      const isConnected = account?.auth || String(account?.status || '').toLowerCase() === 'active' || !!Player.getCurrent();
+      const activeConn = isConnected ? Math.max(1, rawActive) : rawActive;
+      connections = `${maxConn > 0 ? Math.min(maxConn, activeConn) : activeConn} / ${maxConn > 0 ? maxConn : '?'}`;
+    }
+    const counts = s.counts || { live: 0, movies: 0, series: 0 };
+    const catalogSummary = `${counts.live || 0} Live · ${counts.movies || 0} Películas · ${counts.series || 0} Series`;
 
-    this.root.innerHTML = `<section class="screen">
-      ${topbar({ title: 'Ajustes', subtitle: 'Cuenta, reproduccion y datos', back: true, sair: true })}
-      <div class="screen__body">
-        <div class="page">
-          <div class="settings">
+    const settingsBody = `<div class="settings">
             <section class="panel">
               <div class="panel__head">Cuenta</div>
               <div class="panel__body">
@@ -60,7 +84,8 @@ export default {
                 ${row('Usuario', '', `<span class="muted">${escapeHtml(user)}</span>`)}
                 ${row('Estado', '', `<span class="ok">${escapeHtml(status)}</span>`)}
                 ${row('Vencimiento', '', `<span class="muted">${escapeHtml(exp)}</span>`)}
-                ${row('Conexiones', '', `<span class="muted">${escapeHtml(connections)}</span>`)}
+                ${row('Conexiones', '', `<span id="settings-connections" class="muted">${escapeHtml(connections)}</span>`)}
+                ${row('Catálogo', '', `<span class="muted">${escapeHtml(catalogSummary)}</span>`)}
                 <div class="setting-row">
                   <div class="setting-row__label">Acciones de cuenta</div>
                   <div class="setting-row__control">
@@ -162,10 +187,20 @@ export default {
                   </div>`)}
               </div>
             </section>
+          </div>`;
+
+    if (this.embedded) {
+      this.root.innerHTML = settingsBody;
+    } else {
+      this.root.innerHTML = `<section class="screen">
+        ${topbar({ title: 'Ajustes', subtitle: 'Cuenta, reproduccion y datos', back: true, sair: true })}
+        <div class="screen__body">
+          <div class="page">
+            ${settingsBody}
           </div>
         </div>
-      </div>
-    </section>`;
+      </section>`;
+    }
 
     this.bind();
   },
@@ -262,12 +297,25 @@ export default {
       }
 
       if (name === 'refresh') {
-        toast('Actualizando catalogo...', 'info');
+        if (action.disabled) return;
+        action.disabled = true;
+        const origHtml = action.innerHTML;
+        action.innerHTML = `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span> Actualizando...`;
+        toast('Actualizando catálogo...', 'info', 2000);
         try {
-          await refreshCatalog(store.state.profile, { onProgress: () => {} });
-          toast('Catalogo actualizado', 'ok');
+          await refreshCatalog(store.state.profile, {
+            onProgress: (p) => {
+              if (p?.label) action.innerHTML = `<span class="spinner" style="width:14px;height:14px;border-width:2px"></span> ${escapeHtml(p.label)}`;
+            },
+          });
+          const c = store.state.counts || {};
+          this.paint();
+          Focus.attach(this.root);
+          toast(`Catálogo actualizado (${c.live || 0} Live · ${c.movies || 0} Películas · ${c.series || 0} Series)`, 'ok', 3500);
         } catch (err) {
-          toast(err?.message || 'No se pudo actualizar', 'error');
+          action.disabled = false;
+          action.innerHTML = origHtml;
+          toast(err?.message || 'No se pudo actualizar', 'error', 3500);
         }
         return;
       }
@@ -452,5 +500,27 @@ export default {
     }
     this.handlers = [];
     this.rootBound = false;
+    this.embedded = false;
+    this.onCloseEmbedded = null;
   },
 };
+
+export function openSettingsModal() {
+  const m = modal({
+    title: 'Ajustes',
+    wide: true,
+    body: '<div id="settings-modal-host" style="max-height:66vh;overflow-y:auto;padding-right:4px"></div>',
+    footer: '<button type="button" class="btn btn--primary" data-focusable data-settings-close>Cerrar</button>',
+    onClose: () => {
+      try { SettingsScreen.unmount?.(); } catch (_) {}
+    },
+  });
+  if (!m) return;
+  const host = m.root.querySelector('#settings-modal-host');
+  if (host) {
+    SettingsScreen.mount(host, { embedded: true, onClose: () => m.close() });
+  }
+  m.root.querySelector('[data-settings-close]')?.addEventListener('click', () => m.close());
+}
+
+export default SettingsScreen;
