@@ -465,7 +465,7 @@ class MpvController {
       '--http-reconnect',
     ];
     const vlcArgs = process.platform === 'darwin'
-      ? [...commonArgs, '--play-and-exit']
+      ? [...commonArgs, '--no-embedded-video', '--play-and-exit']
       : commonArgs;
     const proc = spawn(vlcPath, vlcArgs, {
       detached: process.platform !== 'darwin',

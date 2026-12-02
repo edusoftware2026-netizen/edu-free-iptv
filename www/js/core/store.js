@@ -359,6 +359,7 @@ class Store {
   }
 
   setLastChannel(item) {
+    if (item && item.streamType && item.streamType !== 'live') return;
     this.state.lastChannel = minimalItem(item);
     this.save();
   }

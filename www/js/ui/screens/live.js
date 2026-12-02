@@ -412,7 +412,8 @@ export default {
     const cats = store.state.categories.live || [];
     const counts = new Map(cats.map((c) => [String(c.id), c.count || 0]));
     const favCount = store.favoritesList('live').length;
-    const recent = store.state.lastChannel;
+    const rawRecent = store.state.lastChannel;
+    const recent = rawRecent && (!rawRecent.streamType || rawRecent.streamType === 'live') ? rawRecent : null;
 
     const mCatCount = this.root.querySelector('#m-cat-count');
     if (mCatCount) mCatCount.textContent = String(cats.length);
@@ -464,8 +465,9 @@ export default {
       list = this.allChannels.filter((ch) => store.isFavorite(ch));
     } else if (this.category === '__recent__') {
       const last = store.state.lastChannel;
-      if (!last) return [];
-      const ch = this.allChannels.find((c) => String(c.id) === String(last.id)) || last;
+      if (!last || (last.streamType && last.streamType !== 'live')) return [];
+      const ch = this.allChannels.find((c) => String(c.id) === String(last.id));
+      if (!ch) return [];
       list = [ch];
     } else if (this.category) {
       list = this.allChannels.filter((ch) => String(ch.categoryId) === String(this.category));

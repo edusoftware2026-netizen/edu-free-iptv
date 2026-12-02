@@ -533,7 +533,7 @@ export async function play(item, options = {}) {
       mode: 'external',
       startedAt: Date.now(),
     };
-    if (item) store.setLastChannel(item);
+    if (item && live) store.setLastChannel(item);
     emit('start', { item: current.item, url, live, mode: 'external' });
     const ok = await openExternal({ url, title, live });
     if (!ok) {
@@ -561,7 +561,7 @@ export async function play(item, options = {}) {
         mode: 'external',
         startedAt: Date.now(),
       };
-      if (item) store.setLastChannel(item);
+      if (item && live) store.setLastChannel(item);
       emit('start', { item: current.item, url, live, mode: 'external' });
       await openExternal({ url, title, live });
       releaseStartLock();
@@ -602,7 +602,7 @@ export async function play(item, options = {}) {
         await dp.setVisibility(true);
         await dp.play({ url, startPositionMs: Math.max(0, Math.round(startPosition * 1000)) });
         Logger.info('DesktopPlayer', `Reproduciendo en mpv: ${title} (${live ? 'Live' : 'VOD'})`);
-        if (item) store.setLastChannel(item);
+        if (item && live) store.setLastChannel(item);
         startProgress(item, live);
         releaseStartLock();
         emit('ready', { mode: 'desktop' });
@@ -629,7 +629,7 @@ export async function play(item, options = {}) {
         emit('start', { item: current.item, url, live, mode: 'desktop' });
         await dp.openVlc(url, title, vlcBox);
         Logger.info('DesktopPlayer', `Reproduciendo en VLC: ${title} (${live ? 'Live' : 'VOD'})`);
-        if (item) store.setLastChannel(item);
+        if (item && live) store.setLastChannel(item);
         releaseStartLock();
         emit('ready', { mode: 'desktop' });
         return current;
@@ -687,7 +687,7 @@ export async function play(item, options = {}) {
         web.video.addEventListener('playing', onInternalReady);
         web.video.addEventListener('timeupdate', onInternalReady);
       }
-      if (item) store.setLastChannel(item);
+      if (item && live) store.setLastChannel(item);
       startProgress(item, live);
       releaseStartLock();
       emit('ready', { mode: current.mode });
@@ -737,7 +737,7 @@ export async function play(item, options = {}) {
     emit('ready', { mode: 'web' });
   }
 
-  if (item) store.setLastChannel(item);
+  if (item && live) store.setLastChannel(item);
   startProgress(item, live);
   return current;
 }
