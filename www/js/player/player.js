@@ -585,10 +585,21 @@ export async function play(item, options = {}) {
       } catch (err) {
         Logger.warn('Player', 'mpv desktop fallo, usando web', err?.message || err);
       }
-    } else if (engine === 'external' && info?.hasVlc) {
+    } else if (info?.hasVlc) {
+      current = {
+        item: item || null,
+        url,
+        title,
+        live,
+        mode: 'desktop',
+        startedAt: Date.now(),
+      };
+      emit('start', { item: current.item, url, live, mode: 'desktop' });
       await dp.openVlc(url, title);
+      Logger.info('DesktopPlayer', `Reproduciendo en VLC: ${title} (${live ? 'Live' : 'VOD'})`);
+      if (item) store.setLastChannel(item);
       releaseStartLock();
-      emit('ready', { mode: 'external' });
+      emit('ready', { mode: 'desktop' });
       return current;
     }
   }
