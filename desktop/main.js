@@ -103,6 +103,11 @@ mpv = new MpvController((type, data) => {
     if (mainWin.isFullScreen()) mainWin.setFullScreen(false);
     mainWin.focus();
   }
+  if (type === 'vlcEnded' && mainWin && !mainWin.isDestroyed()) {
+    if (mainWin.isMinimized()) mainWin.restore();
+    mainWin.show();
+    mainWin.focus();
+  }
   if (mainWin && !mainWin.isDestroyed()) {
     mainWin.webContents.send('player:event', { type, data });
   }

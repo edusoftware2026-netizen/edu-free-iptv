@@ -290,17 +290,73 @@ class MpvController {
     }
   }
 
-  openVlcFallback(url, title) {
+  async openVlcFallback(url, title) {
     const { vlcPath } = this.getPaths();
     if (!vlcPath) return false;
-    if (this.vlcProc) {
-      try { this.vlcProc.kill(); } catch (_) {}
+
+    let finalUrl = String(url || '');
+    if (/\.m3u8(\?|$)/i.test(finalUrl)) {
+      try {
+        const res = await fetch(finalUrl, {
+          method: 'GET',
+          headers: { 'User-Agent': 'Free-IPTV-Pro/2.0 (Android)', Accept: '*/*' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(3500),
+        });
+        const ct = String(res.headers.get('content-type') || '');
+        if (!res.ok || (/video\/mp2t|octet-stream/i.test(ct) && !/mpegurl/i.test(ct))) {
+          finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
+        } else {
+          const reader = res.body?.getReader?.();
+          if (reader) {
+            const { value } = await reader.read();
+            reader.cancel().catch(() => {});
+            const head = value ? Buffer.from(value.slice(0, 64)).toString('utf8').trimStart() : '';
+            if (head && !head.startsWith('#EXTM3U')) {
+              finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
+            }
+          }
+        }
+      } catch (_) {
+        finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
+      }
     }
-    this.vlcProc = spawn(vlcPath, [url, `--meta-title=${title || 'EDU-IPTV PRO'}`], {
-      detached: true,
+
+    if (this.vlcProc) {
+      const prev = this.vlcProc;
+      this.vlcProc = null;
+      try { prev.kill(); } catch (_) {}
+    }
+    const commonArgs = [
+      finalUrl,
+      `--meta-title=${title || 'EDU-IPTV PRO'}`,
+      '--http-user-agent=Free-IPTV-Pro/2.0 (Android)',
+      '--http-reconnect',
+    ];
+    const vlcArgs = process.platform === 'darwin'
+      ? [...commonArgs, '--play-and-exit']
+      : commonArgs;
+    const proc = spawn(vlcPath, vlcArgs, {
+      detached: process.platform !== 'darwin',
       stdio: 'ignore',
     });
-    this.vlcProc.unref();
+    this.vlcProc = proc;
+    if (process.platform === 'darwin') {
+      setTimeout(() => {
+        if (this.vlcProc !== proc) return;
+        try {
+          spawn('osascript', ['-e', 'tell application "VLC" to activate'], { stdio: 'ignore' });
+        } catch (_) {}
+      }, 350);
+      proc.on('exit', () => {
+        if (this.vlcProc === proc) {
+          this.vlcProc = null;
+          this.onEvent('vlcEnded', {});
+        }
+      });
+    } else {
+      proc.unref();
+    }
     return true;
   }
 
