@@ -1,4 +1,4 @@
-const { spawn } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const http = require('node:http');
@@ -442,7 +442,10 @@ class MpvController {
     if (this.vlcProc) {
       const prev = this.vlcProc;
       this.vlcProc = null;
-      try { prev.kill(); } catch (_) {}
+      try { prev.kill('SIGKILL'); } catch (_) {}
+    }
+    if (process.platform === 'darwin') {
+      try { spawnSync('pkill', ['-x', 'VLC'], { stdio: 'ignore' }); } catch (_) {}
     }
 
     let vlcTargetUrl = finalUrl;

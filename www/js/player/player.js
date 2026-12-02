@@ -23,6 +23,21 @@ let fullscreen = false;
 let retriedFormat = false;
 let isStartingPlayback = false;
 let startLockTimer = 0;
+let vlcFallbackTimer = 0;
+let vlcFallbackToken = 0;
+let vlcFallbackCleanup = null;
+
+function clearVlcFallback() {
+  vlcFallbackToken++;
+  if (vlcFallbackTimer) {
+    clearTimeout(vlcFallbackTimer);
+    vlcFallbackTimer = 0;
+  }
+  if (vlcFallbackCleanup) {
+    try { vlcFallbackCleanup(); } catch (_) {}
+    vlcFallbackCleanup = null;
+  }
+}
 
 function acquireStartLock() {
   isStartingPlayback = true;
@@ -438,7 +453,16 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
     const mpegts = window.mpegts || await loadScript('vendor/mpegts.min.js', 'mpegts').catch(() => null);
     const streamUrl = wrapWebProxyUrl(url, forceProxy || location.protocol === 'https:');
     if (mpegts?.isSupported?.()) {
-      mpegtsPlayer = mpegts.createPlayer({ type: 'mpegts', isLive: !!live, url: streamUrl });
+      mpegtsPlayer = mpegts.createPlayer(
+        { type: 'mpegts', isLive: !!live, url: streamUrl },
+        {
+          enableWorker: true,
+          enableStashBuffer: false,
+          stashInitialSize: 128,
+          liveBufferLatencyChasing: !!live,
+          autoCleanupSourceBuffer: true,
+        }
+      );
       mpegtsPlayer.attachMediaElement(video);
       mpegtsPlayer.on(mpegts.Events.ERROR, () => {
         if (!triedAlt) {
@@ -451,6 +475,7 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
         emit('error', { message: 'No se pudo reproducir el canal (TS)' });
       });
       mpegtsPlayer.load();
+      try { mpegtsPlayer.play(); } catch (_) {}
     } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
       // Safari iOS (sin MSE): intentar equivalente .m3u8 nativo
       video.src = wrapWebProxyUrl(alternateUrl(url) || url, forceProxy);
@@ -591,20 +616,81 @@ export async function play(item, options = {}) {
       const vlcBox = cssBox
         ? { x: cssBox.left, y: cssBox.top, w: cssBox.width, h: cssBox.height, fullscreen: false }
         : null;
+
+      if (engine === 'external') {
+        current = {
+          item: item || null,
+          url,
+          title,
+          live,
+          mode: 'desktop',
+          startedAt: Date.now(),
+        };
+        emit('start', { item: current.item, url, live, mode: 'desktop' });
+        await dp.openVlc(url, title, vlcBox);
+        Logger.info('DesktopPlayer', `Reproduciendo en VLC: ${title} (${live ? 'Live' : 'VOD'})`);
+        if (item) store.setLastChannel(item);
+        releaseStartLock();
+        emit('ready', { mode: 'desktop' });
+        return current;
+      }
+
+      // Automático: intentar primero dentro de la app (columna 3) y solo abrir VLC si falla o no decodifica.
+      clearVlcFallback();
+      const token = ++vlcFallbackToken;
       current = {
         item: item || null,
         url,
         title,
         live,
-        mode: 'desktop',
+        mode: 'web',
         startedAt: Date.now(),
       };
-      emit('start', { item: current.item, url, live, mode: 'desktop' });
-      await dp.openVlc(url, title, vlcBox);
-      Logger.info('DesktopPlayer', `Reproduciendo en VLC: ${title} (${live ? 'Live' : 'VOD'})`);
+      emit('start', { item: current.item, url, live, mode: 'web' });
+
+      let switchedToVlc = false;
+      const triggerVlc = async (reason) => {
+        if (switchedToVlc || token !== vlcFallbackToken || !current || current.url !== url) return;
+        switchedToVlc = true;
+        clearVlcFallback();
+        Logger.info('DesktopPlayer', `Interno no compatible (${reason}), abriendo VLC...`);
+        destroyWeb();
+        current.mode = 'desktop';
+        await dp.openVlc(url, title, vlcBox);
+        emit('ready', { mode: 'desktop' });
+      };
+
+      const onInternalReady = () => {
+        if (token !== vlcFallbackToken) return;
+        const t = web?.video?.currentTime || 0;
+        if (t > 0.15 || (!web?.video?.paused && web?.video?.readyState >= 3)) {
+          clearVlcFallback();
+        }
+      };
+
+      const offErr = on('error', () => {
+        triggerVlc('error de decodificación/red');
+      });
+
+      vlcFallbackTimer = setTimeout(() => {
+        triggerVlc('timeout sin video');
+      }, 6000);
+
+      vlcFallbackCleanup = () => {
+        offErr();
+        web?.video?.removeEventListener('playing', onInternalReady);
+        web?.video?.removeEventListener('timeupdate', onInternalReady);
+      };
+
+      await playWeb({ url, title, live, startPosition, layout });
+      if (token === vlcFallbackToken && web?.video) {
+        web.video.addEventListener('playing', onInternalReady);
+        web.video.addEventListener('timeupdate', onInternalReady);
+      }
       if (item) store.setLastChannel(item);
+      startProgress(item, live);
       releaseStartLock();
-      emit('ready', { mode: 'desktop' });
+      emit('ready', { mode: current.mode });
       return current;
     }
   }
@@ -657,6 +743,7 @@ export async function play(item, options = {}) {
 }
 
 export async function stop({ silent = false, keepLock = false } = {}) {
+  clearVlcFallback();
   if (!keepLock) releaseStartLock();
   stopProgress();
   const was = current;
