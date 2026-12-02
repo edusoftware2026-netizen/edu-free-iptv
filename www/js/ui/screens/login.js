@@ -166,7 +166,14 @@ async function connectXtream(root, form) {
     if (/HTTP 401|HTTP 403/i.test(msg)) {
       showError(root, 'El servidor rechazo la conexion (401/403). Verifica el puerto y las credenciales.');
     } else if (/HTTP 404/i.test(msg)) {
-      showError(root, 'No se encontro player_api.php. Revisa la URL del servidor.');
+      const hasCustomPort = /:\d+/.test(String(server || ''));
+      const isWebBrowser = !window.Capacitor?.isNativePlatform?.() && !window.DesktopBridge;
+      showError(
+        root,
+        isWebBrowser && hasCustomPort
+          ? 'El proxy web de Cloudflare no pudo conectar a ese puerto personalizado (HTTP 404). Usa la app Android/Desktop o el servidor local.'
+          : 'No se encontro player_api.php. Revisa la URL del servidor.'
+      );
     } else if (/tiempo de espera|timeout|Network|Failed to fetch/i.test(msg)) {
       showError(root, 'No se pudo conectar con el servidor. Revisa la red o la URL.');
     } else {

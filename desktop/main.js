@@ -61,6 +61,19 @@ function createWindow() {
   });
 
   mainWin.loadFile(resolveWebIndex());
+  mainWin.webContents.session.webRequest.onHeadersReceived((details, callback) => {
+    const urlStr = String(details.url || '');
+    if (urlStr.startsWith('http://') || urlStr.startsWith('https://')) {
+      const headers = { ...(details.responseHeaders || {}) };
+      delete headers['access-control-allow-origin'];
+      delete headers['Access-Control-Allow-Origin'];
+      headers['Access-Control-Allow-Origin'] = ['*'];
+      headers['Access-Control-Allow-Headers'] = ['*'];
+      callback({ responseHeaders: headers });
+      return;
+    }
+    callback({ responseHeaders: details.responseHeaders });
+  });
   mainWin.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   mainWin.webContents.on('will-navigate', (event, targetUrl) => {
     if (!String(targetUrl || '').startsWith('file://')) {

@@ -119,6 +119,7 @@ function getWebProxyBase() {
 function wrapWebProxyUrl(targetUrl, forceProxy = false) {
   const u = String(targetUrl || '');
   if (!u || !/^https?:\/\//i.test(u)) return u;
+  if (window.DesktopBridge) return u;
   if (u.includes('/api/proxy?url=')) return u;
   const needHttpsProxy = location.protocol === 'https:' && /^http:\/\//i.test(u);
   if (!needHttpsProxy && !forceProxy) return u;
@@ -320,9 +321,12 @@ async function ensureWebOverlay(title, targetLayout = null) {
     root.style.position = 'fixed';
     root.style.left = Math.round(targetLayout.x / dpr) + 'px';
     root.style.top = Math.round(targetLayout.y / dpr) + 'px';
+    root.style.right = 'auto';
+    root.style.bottom = 'auto';
     root.style.width = Math.round(targetLayout.w / dpr) + 'px';
     root.style.height = Math.round(targetLayout.h / dpr) + 'px';
-    root.style.zIndex = '50';
+    root.style.overflow = 'hidden';
+    root.style.zIndex = '15';
   } else {
     root.style.position = 'fixed';
     root.style.inset = '0';
@@ -378,9 +382,9 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
       if (!data?.fatal) return;
       Logger.warn('HLS', data.details || 'Error fatal');
       if (data.type === Hls.ErrorTypes.NETWORK_ERROR) {
-        if (!forceProxy) {
+        if (!forceProxy && !window.DesktopBridge) {
           Logger.info('HLS', 'Reintentando via proxy CORS/HTTPS...');
-          playWeb({ url, title, live, startPosition, targetLayout, forceProxy: true }).catch(() => {});
+          playWeb({ url, title, live, startPosition, layout: targetLayout, forceProxy: true }).catch(() => {});
           return;
         }
         try { hls.startLoad(); return; } catch (_) {}
@@ -702,9 +706,12 @@ export async function setLayout(rect) {
     web.root.style.position = 'fixed';
     web.root.style.left = Math.round(rect.left) + 'px';
     web.root.style.top = Math.round(rect.top) + 'px';
+    web.root.style.right = 'auto';
+    web.root.style.bottom = 'auto';
     web.root.style.width = Math.round(rect.width) + 'px';
     web.root.style.height = Math.round(rect.height) + 'px';
-    web.root.style.zIndex = '50';
+    web.root.style.overflow = 'hidden';
+    web.root.style.zIndex = '15';
   }
 }
 
@@ -719,6 +726,8 @@ export async function enterFullscreen() {
     web.root.style.position = 'fixed';
     web.root.style.left = '0px';
     web.root.style.top = '0px';
+    web.root.style.right = '0px';
+    web.root.style.bottom = '0px';
     web.root.style.width = '100vw';
     web.root.style.height = '100vh';
     web.root.style.zIndex = '3000';
