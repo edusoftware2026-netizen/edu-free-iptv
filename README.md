@@ -274,3 +274,29 @@ de video se reserva en el layout.
   Android TV para medir tiempos y códecs del panel.
 
 Versión: **2.0.0** · `versionCode 40` · package **com.freeiptv.app**.
+
+---
+
+## 13. Desktop (Windows y macOS)
+
+La carpeta `desktop/` empaqueta la aplicación con **Electron** y acceso HTTP directo desde Node.js (sin CORS ni proxy externo para listas o puertos personalizados como `:8880`).
+
+### Windows
+- Usa `desktop/bin/mpv.exe` (incluido) como reproductor principal embebido, con `VLC` / web como respaldo.
+- Ejecutar en desarrollo: `cd desktop && npm install && npm start`
+- Generar instalador `.exe`: `cd desktop && npm run build:win`
+
+### macOS (Big Sur 11.7.11+)
+- **Requisitos:** Node.js **20 LTS** (en Big Sur 11, Node 22/24 requiere macOS 13.5+) y **VLC** instalado en `/Applications/VLC.app`.
+- **Reproducción automática:** Intenta primero dentro de la columna 3 con el motor integrado (`HLS.js` / `mpegts.js`) y solo abre VLC en primer plano si el canal/códec no es compatible internamente.
+- **Privacidad y ventana limpia en VLC:**
+  - Las URLs y credenciales reales se enmascaran mediante un puente local temporal en `127.0.0.1`.
+  - VLC abre una única instancia sin menú lateral (`--no-embedded-video`), ajustada a la columna 3 en TV Live y en primer plano en VOD/Series, regresando automáticamente a la app al cerrar VLC.
+- **Separación de historial:** `RECIENTEMENTE VISTO` en TV Live registra únicamente canales en vivo (`streamType === 'live'`).
+- **Comandos en el Mac:**
+  ```bash
+  cd desktop
+  npm install
+  npm start        # Ejecutar en vivo
+  npm run build:mac # Generar instalador .dmg en desktop/dist/
+  ```
