@@ -483,7 +483,19 @@ class MpvController {
       '--http-reconnect',
     ];
     const vlcArgs = process.platform === 'darwin'
-      ? [...commonArgs, '--no-embedded-video', '--play-and-exit']
+      ? [
+          ...commonArgs,
+          '--no-embedded-video',
+          '--play-and-exit',
+          ...(bounds && !bounds.fullscreen && bounds.w > 0 && bounds.h > 0
+            ? [
+                `--video-x=${Math.round(bounds.x)}`,
+                `--video-y=${Math.round(bounds.y)}`,
+                `--width=${Math.round(bounds.w)}`,
+                `--height=${Math.round(bounds.h)}`,
+              ]
+            : []),
+        ]
       : commonArgs;
     const proc = spawn(vlcPath, vlcArgs, {
       detached: process.platform !== 'darwin',
@@ -508,6 +520,8 @@ class MpvController {
       };
       setTimeout(applyVlcBounds, 450);
       setTimeout(applyVlcBounds, 1150);
+      setTimeout(applyVlcBounds, 2200);
+      setTimeout(applyVlcBounds, 4000);
       proc.on('exit', () => {
         if (this.vlcProc === proc) {
           this.vlcProc = null;
