@@ -630,7 +630,7 @@ export async function play(item, options = {}) {
           startedAt: Date.now(),
         };
         emit('start', { item: current.item, url, live, mode: 'desktop' });
-        await dp.openVlc(url, title, vlcBox, !!live);
+        await dp.openVlc(url, title, vlcBox);
         Logger.info('DesktopPlayer', `Reproduciendo en VLC: ${title} (${live ? 'Live' : 'VOD'})`);
         if (item && live) store.setLastChannel(item);
         releaseStartLock();
@@ -659,7 +659,7 @@ export async function play(item, options = {}) {
         Logger.info('DesktopPlayer', `Interno no compatible (${reason}), abriendo VLC...`);
         destroyWeb();
         current.mode = 'desktop';
-        await dp.openVlc(url, title, vlcBox, !!live);
+        await dp.openVlc(url, title, vlcBox);
         emit('ready', { mode: 'desktop' });
       };
 

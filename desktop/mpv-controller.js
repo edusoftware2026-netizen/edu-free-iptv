@@ -425,7 +425,7 @@ class MpvController {
     return `http://127.0.0.1:${this.proxyPort}/stream/${token}${ext}`;
   }
 
-  async openVlcFallback(url, title, bounds = null, freeWindow = false) {
+  async openVlcFallback(url, title, bounds = null) {
     const { vlcPath } = this.getPaths();
     if (!vlcPath) return false;
 
@@ -483,16 +483,14 @@ class MpvController {
       '--http-reconnect',
     ];
     const vlcArgs = process.platform === 'darwin'
-      ? freeWindow
-        ? [...commonArgs]
-        : [...commonArgs, '--no-embedded-video', '--play-and-exit']
+      ? [...commonArgs, '--no-embedded-video', '--play-and-exit']
       : commonArgs;
     const proc = spawn(vlcPath, vlcArgs, {
       detached: process.platform !== 'darwin',
       stdio: 'ignore',
     });
     this.vlcProc = proc;
-    if (process.platform === 'darwin' && !freeWindow) {
+    if (process.platform === 'darwin') {
       const applyVlcBounds = () => {
         if (this.vlcProc !== proc) return;
         const scriptLines = ['tell application "VLC"', 'activate'];

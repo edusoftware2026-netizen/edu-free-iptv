@@ -218,14 +218,14 @@ ipcMain.handle('player:setVisibility', async (_e, visible) => {
 
 ipcMain.handle('player:getPosition', async () => ({ positionMs: await mpv.getPositionMs() }));
 ipcMain.handle('player:getDuration', async () => ({ durationMs: await mpv.getDurationMs() }));
-ipcMain.handle('player:openVlc', (_e, url, title, box, freeWindow) => {
+ipcMain.handle('player:openVlc', (_e, url, title, box) => {
   if (box && !box.fullscreen && box.w > 0 && box.h > 0) {
     lastLayout = { x: box.x, y: box.y, w: box.w, h: box.h, fullscreen: false };
   } else {
     lastLayout = { fullscreen: true };
   }
   const absBounds = computePhysicalBounds();
-  return mpv.openVlcFallback(url, title, absBounds, !!freeWindow);
+  return mpv.openVlcFallback(url, title, absBounds);
 });
 
 app.whenReady().then(createWindow);
