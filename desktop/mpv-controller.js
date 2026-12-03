@@ -211,6 +211,7 @@ class MpvController {
           } else if (msg.reason === 'eof') {
             this.onEvent('state', { playing: false, state: 'ended', url: redactStreamUrl(this.lastUrl) });
           }
+        }
       } catch (_) {}
     }
   }
