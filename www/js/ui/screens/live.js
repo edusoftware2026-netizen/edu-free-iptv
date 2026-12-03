@@ -273,6 +273,7 @@ export default {
               subtitle: 'Ingresa el PIN para acceder a este contenido',
               onSuccess: () => {
                 unlockSession(store.state.settings.parental?.sessionTimeout);
+                try { Player.stop(); } catch (_) {}
                 this.category = targetCatId;
                 this.renderCategories();
                 this.renderChannels(true);
@@ -286,6 +287,7 @@ export default {
             return;
           }
           this.category = targetCatId;
+          try { Player.stop(); } catch (_) {}
           this.renderCategories();
           this.renderChannels(true);
           // En móvil, cambiar automáticamente a vista de canales
@@ -649,6 +651,7 @@ export default {
   async playChannel(item) {
     if (!item) return;
     try {
+      await Player.stop({ silent: true, keepLock: true });
       const url = streamUrl(this.profile, item);
       if (!url) throw new Error('Este canal no tiene URL de reproducción');
       this.activeId = item.id;

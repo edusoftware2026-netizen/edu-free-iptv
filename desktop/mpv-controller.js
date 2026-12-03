@@ -268,8 +268,11 @@ class MpvController {
   }
 
   async stop() {
+    if (process.platform === 'darwin') {
+      try { spawnSync('pkill', ['-x', 'VLC'], { stdio: 'ignore' }); } catch (_) {}
+    }
     if (this.vlcProc) {
-      try { this.vlcProc.kill(); } catch (_) {}
+      try { this.vlcProc.kill('SIGKILL'); } catch (_) {}
       this.vlcProc = null;
     }
     if (this.socket && !this.socket.destroyed) {
@@ -425,7 +428,7 @@ class MpvController {
     return `http://127.0.0.1:${this.proxyPort}/stream/${token}${ext}`;
   }
 
-  async openVlcFallback(url, title, bounds = null) {
+  async openVlcFallback(url, title, bounds = null, tvMode = false) {
     const { vlcPath } = this.getPaths();
     if (!vlcPath) return false;
 
@@ -483,19 +486,9 @@ class MpvController {
       '--http-reconnect',
     ];
     const vlcArgs = process.platform === 'darwin'
-      ? [
-          ...commonArgs,
-          '--no-embedded-video',
-          '--play-and-exit',
-          ...(bounds && !bounds.fullscreen && bounds.w > 0 && bounds.h > 0
-            ? [
-                `--video-x=${Math.round(bounds.x)}`,
-                `--video-y=${Math.round(bounds.y)}`,
-                `--width=${Math.round(bounds.w)}`,
-                `--height=${Math.round(bounds.h)}`,
-              ]
-            : []),
-        ]
+      ? tvMode
+        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--play-and-exit', '--fs-on-top']
+        : [...commonArgs, '--no-embedded-video', '--play-and-exit']
       : commonArgs;
     const proc = spawn(vlcPath, vlcArgs, {
       detached: process.platform !== 'darwin',
@@ -503,31 +496,30 @@ class MpvController {
     });
     this.vlcProc = proc;
     if (process.platform === 'darwin') {
-      const applyVlcBounds = () => {
-        if (this.vlcProc !== proc) return;
-        const scriptLines = ['tell application "VLC"', 'activate'];
-        if (bounds && !bounds.fullscreen && bounds.w > 0 && bounds.h > 0) {
-          const left = Math.round(bounds.x);
-          const top = Math.round(bounds.y);
-          const right = Math.round(bounds.x + bounds.w);
-          const bottom = Math.round(bounds.y + bounds.h);
-          scriptLines.push(`try`, `set bounds of front window to {${left}, ${top}, ${right}, ${bottom}}`, `end try`);
-        }
-        scriptLines.push('end tell');
-        try {
-          spawn('osascript', ['-e', scriptLines.join('\n')], { stdio: 'ignore' });
-        } catch (_) {}
-      };
-      setTimeout(applyVlcBounds, 450);
-      setTimeout(applyVlcBounds, 1150);
-      setTimeout(applyVlcBounds, 2200);
-      setTimeout(applyVlcBounds, 4000);
       proc.on('exit', () => {
         if (this.vlcProc === proc) {
           this.vlcProc = null;
           this.onEvent('vlcEnded', {});
         }
       });
+      if (!tvMode) {
+        const applyVlcBounds = () => {
+          if (this.vlcProc !== proc) return;
+          const scriptLines = ['tell application "VLC"', 'activate'];
+          if (bounds && !bounds.fullscreen && bounds.w > 0 && bounds.h > 0) {
+            const left = Math.round(bounds.x);
+            const top = Math.round(bounds.y);
+            const right = Math.round(bounds.x + bounds.w);
+            const bottom = Math.round(bounds.y + bounds.h);
+            scriptLines.push('try', `set bounds of front window to {${left}, ${top}, ${right}, ${bottom}}`, 'end try');
+          }
+          scriptLines.push('end tell');
+          try { spawn('osascript', ['-e', scriptLines.join('\n')], { stdio: 'ignore' }); } catch (_) {}
+        };
+        setTimeout(applyVlcBounds, 450);
+        setTimeout(applyVlcBounds, 1150);
+        setTimeout(applyVlcBounds, 2200);
+      }
     } else {
       proc.unref();
     }
