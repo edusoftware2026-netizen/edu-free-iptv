@@ -16,6 +16,20 @@ function findBinary(candidates) {
   return '';
 }
 
+function redactStreamUrl(url) {
+  const value = String(url || '').trim();
+  if (!value) return 'URL no disponible';
+  try {
+    const parsed = new URL(value);
+    for (const key of ['username', 'password', 'token', 'key', 'auth', 'user', 'pass', 'p', 'u']) {
+      if (parsed.searchParams.has(key)) parsed.searchParams.set(key, '***');
+    }
+    return parsed.toString();
+  } catch (_) {
+    return value.replace(/(username|password|token|key|auth|user|pass|p|u)=([^&\s]+)/gi, '$1=***');
+  }
+}
+
 class MpvController {
   constructor(onEvent) {
     this.onEvent = onEvent || (() => {});
@@ -27,6 +41,7 @@ class MpvController {
     this.reqId = 1;
     this.pending = new Map();
     this.buffer = '';
+    this.lastUrl = '';
     this.vlcProc = null;
     this.proxyServer = null;
     this.proxyPort = 0;
@@ -187,14 +202,15 @@ class MpvController {
           if (cmdName === 'edu-exit-full') this.onEvent('exitFullscreen', {});
           else if (cmdName === 'edu-toggle-full') this.onEvent('toggleFullscreen', {});
         } else if (msg.event === 'file-loaded') {
-          this.onEvent('state', { playing: true, state: 'ready' });
+          this.onEvent('state', { playing: true, state: 'ready', url: redactStreamUrl(this.lastUrl) });
         } else if (msg.event === 'end-file') {
           if (msg.reason === 'error') {
-            this.onEvent('error', { message: `Error mpv: ${msg.file_error || 'stream no disponible'}` });
+            const url = redactStreamUrl(this.lastUrl);
+            const detail = msg.file_error || 'stream no disponible';
+            this.onEvent('error', { message: `Error mpv: ${detail}`, url, fileError: detail });
           } else if (msg.reason === 'eof') {
-            this.onEvent('state', { playing: false, state: 'ended' });
+            this.onEvent('state', { playing: false, state: 'ended', url: redactStreamUrl(this.lastUrl) });
           }
-        }
       } catch (_) {}
     }
   }
@@ -218,6 +234,7 @@ class MpvController {
   }
 
   async play({ url, startPositionMs = 0, bounds }) {
+    this.lastUrl = String(url || '');
     const ok = await this.ensureStarted(bounds);
     if (!ok) throw new Error('mpv no encontrado');
     if (bounds) await this.setBounds(bounds, !!bounds.fullscreen);

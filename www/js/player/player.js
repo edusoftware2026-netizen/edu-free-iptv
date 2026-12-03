@@ -88,8 +88,11 @@ function bindDesktop() {
       emit('state', ev.data);
     } else if (ev?.type === 'error') {
       releaseStartLock();
-      Logger.error('DesktopPlayer', ev.data?.message || 'Error mpv');
-      emit('error', { message: ev.data?.message || 'Error de reproducción en escritorio' });
+      const detail = ev.data?.message || 'Error mpv';
+      const url = ev.data?.url || '';
+      const logMessage = url ? `${detail}\nCanal exacto: ${url}` : detail;
+      Logger.error('DesktopPlayer', logMessage);
+      emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
     } else if (ev?.type === 'exitFullscreen') {
       exitFullscreen();
     } else if (ev?.type === 'toggleFullscreen') {
