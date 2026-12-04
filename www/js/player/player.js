@@ -622,7 +622,8 @@ export async function play(item, options = {}) {
         ? { x: cssBox.left, y: cssBox.top, w: cssBox.width, h: cssBox.height, fullscreen: false }
         : null;
 
-      if (engine === 'external' || isHeavyContainer(url)) {
+      const macLiveToVlc = window.DesktopBridge?.platform === 'darwin' && !!live;
+      if (macLiveToVlc) {
         current = {
           item: item || null,
           url,
@@ -632,11 +633,12 @@ export async function play(item, options = {}) {
           startedAt: Date.now(),
         };
         emit('start', { item: current.item, url, live, mode: 'desktop' });
-        await dp.openVlc(url, title, vlcBox, !!live);
-        Logger.info('DesktopPlayer', `Reproduciendo en VLC: ${title} (${live ? 'Live' : 'VOD'})`);
-        if (item && live) store.setLastChannel(item);
+        const opened = await dp.openVlc(url, title, null, true);
+        Logger.info('DesktopPlayer', `${opened ? 'VLC iniciado' : 'VLC no pudo iniciarse'}: ${title} (macOS LIVE)`);
+        if (opened && item && live) store.setLastChannel(item);
         releaseStartLock();
-        emit('ready', { mode: 'desktop' });
+        if (!opened) emit('error', { message: 'VLC no pudo iniciarse', url, title });
+        else emit('ready', { mode: 'desktop' });
         return current;
       }
 
