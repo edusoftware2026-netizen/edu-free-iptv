@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen } = require('electron');
+const { app, BrowserWindow, ipcMain, screen, globalShortcut } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { MpvController } = require('./mpv-controller');
@@ -242,6 +242,13 @@ console.log('[EDU-IPTV][MAIN] app.whenReady registering...');
 app.whenReady().then(() => {
   console.log('[EDU-IPTV][MAIN] app is ready, calling createWindow()');
   createWindow();
+  // macOS: Escape global cierra VLC aunque tenga el foco (mpv.stop() ejecuta pkill -x VLC).
+  if (process.platform === 'darwin') {
+    globalShortcut.register('Escape', () => {
+      console.log('[EDU-IPTV][MAIN] Escape global pressed, stopping VLC');
+      try { mpv?.stop(); } catch (_) {}
+    });
+  }
 });
 app.on('window-all-closed', () => {
   console.log('[EDU-IPTV][MAIN] window-all-closed');
