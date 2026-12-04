@@ -32,6 +32,7 @@ function redactStreamUrl(url) {
 
 class MpvController {
   constructor(onEvent) {
+    console.log('[EDU-IPTV][MPV] MpvController constructor called, platform:', process.platform);
     this.onEvent = onEvent || (() => {});
     this.proc = null;
     this.pipePath = process.platform === 'win32'
@@ -49,6 +50,7 @@ class MpvController {
   }
 
   getPaths() {
+    console.log('[EDU-IPTV][MPV] getPaths() called, platform:', process.platform);
     if (process.platform === 'darwin') {
       const useMpv = process.env.EDU_USE_MPV === '1';
       const resBin = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'mpv') : '';
@@ -67,6 +69,7 @@ class MpvController {
         '/usr/local/bin/vlc',
       ]);
 
+      console.log('[EDU-IPTV][MPV] getPaths darwin result', { mpvPath, vlcPath, hasMpv: !!mpvPath, hasVlc: !!vlcPath });
       return { mpvPath, vlcPath, hasMpv: !!mpvPath, hasVlc: !!vlcPath };
     }
 
@@ -429,8 +432,13 @@ class MpvController {
   }
 
   async openVlcFallback(url, title, bounds = null, tvMode = false) {
-    const { vlcPath } = this.getPaths();
-    if (!vlcPath) return false;
+    const { vlcPath, hasVlc } = this.getPaths();
+    console.log('[EDU-IPTV][MPV] openVlcFallback called', { url, title, bounds, tvMode, hasVlc, vlcPath, platform: process.platform });
+    if (!vlcPath) {
+      console.log('[EDU-IPTV][MPV] VLC path NOT found, returning false');
+      return false;
+    }
+    console.log('[EDU-IPTV][MPV] VLC path found:', vlcPath);
 
     let finalUrl = String(url || '');
     if (/\.m3u8(\?|$)/i.test(finalUrl)) {

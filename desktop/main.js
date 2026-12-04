@@ -3,6 +3,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { MpvController } = require('./mpv-controller');
 
+console.log('[EDU-IPTV][MAIN] main.js loaded, process.platform:', process.platform);
+
 let mainWin = null;
 let lastLayout = null;
 let mpv = null;
@@ -43,7 +45,9 @@ function positionVideoWindow() {
 }
 
 function createWindow() {
+  console.log('[EDU-IPTV][MAIN] createWindow() called');
   const workArea = screen.getPrimaryDisplay().workAreaSize;
+  console.log('[EDU-IPTV][MAIN] workArea:', workArea);
   mainWin = new BrowserWindow({
     width: Math.min(1366, workArea.width),
     height: Math.min(820, workArea.height),
@@ -60,6 +64,7 @@ function createWindow() {
     },
   });
 
+  console.log('[EDU-IPTV][MAIN] BrowserWindow created, loading file...');
   mainWin.loadFile(resolveWebIndex());
   mainWin.webContents.session.webRequest.onHeadersReceived((details, callback) => {
     const urlStr = String(details.url || '');
@@ -219,17 +224,26 @@ ipcMain.handle('player:setVisibility', async (_e, visible) => {
 ipcMain.handle('player:getPosition', async () => ({ positionMs: await mpv.getPositionMs() }));
 ipcMain.handle('player:getDuration', async () => ({ durationMs: await mpv.getDurationMs() }));
 ipcMain.handle('player:openVlc', (_e, url, title, box, tvMode) => {
+  console.log('[EDU-IPTV][MAIN] player:openVlc called', { url, title, box, tvMode, platform: process.platform });
   if (box && !box.fullscreen && box.w > 0 && box.h > 0) {
     lastLayout = { x: box.x, y: box.y, w: box.w, h: box.h, fullscreen: false };
   } else {
     lastLayout = { fullscreen: true };
   }
   const absBounds = computePhysicalBounds();
-  return mpv.openVlcFallback(url, title, absBounds, !!tvMode);
+  console.log('[EDU-IPTV][MAIN] Calling mpv.openVlcFallback', { absBounds, tvMode: !!tvMode });
+  const result = mpv.openVlcFallback(url, title, absBounds, !!tvMode);
+  console.log('[EDU-IPTV][MAIN] mpv.openVlcFallback returned', { result });
+  return result;
 });
 
-app.whenReady().then(createWindow);
+console.log('[EDU-IPTV][MAIN] app.whenReady registering...');
+app.whenReady().then(() => {
+  console.log('[EDU-IPTV][MAIN] app is ready, calling createWindow()');
+  createWindow();
+});
 app.on('window-all-closed', () => {
+  console.log('[EDU-IPTV][MAIN] window-all-closed');
   mpv?.destroy();
   app.quit();
 });

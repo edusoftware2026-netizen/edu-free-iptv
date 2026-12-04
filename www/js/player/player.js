@@ -504,6 +504,7 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
 }
 
 export async function play(item, options = {}) {
+  console.log('[EDU-IPTV][PLAYER] play() called', { url: options.url, live: options.live, title: options.title, engine: store.state.settings.engine });
   if (!item && !options.url) throw new Error('Contenido no valido');
   const url = options.url || item?.url;
   if (!url) throw new Error('URL no disponible');
@@ -523,6 +524,7 @@ export async function play(item, options = {}) {
   const title = options.title || item?.name || 'Reproduccion';
   const startPosition = Number(options.startPosition || 0);
   const engine = store.state.settings.engine || 'auto';
+  console.log('[EDU-IPTV][PLAYER] play() parsed', { live, title, startPosition, engine, isDesktop: !!window.DesktopBridge });
 
   emit('analyzing', { item: item || null, url, title, live });
 
