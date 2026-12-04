@@ -109,6 +109,7 @@ mpv = new MpvController((type, data) => {
     mainWin.focus();
   }
   if (type === 'vlcEnded' && mainWin && !mainWin.isDestroyed()) {
+    console.log('[EDU-IPTV][MAIN] vlcEnded event received');
     if (mainWin.isMinimized()) mainWin.restore();
     mainWin.show();
     mainWin.focus();

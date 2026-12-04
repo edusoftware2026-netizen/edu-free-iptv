@@ -479,10 +479,15 @@ class MpvController {
 
     let vlcTargetUrl = finalUrl;
     if (/^https?:\/\//i.test(finalUrl)) {
+      console.log('[EDU-IPTV][MPV] Calling ensureLocalProxy...');
       try {
         await this.ensureLocalProxy();
+        console.log('[EDU-IPTV][MPV] ensureLocalProxy done, proxyPort:', this.proxyPort);
         vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
-      } catch (_) {}
+        console.log('[EDU-IPTV][MPV] Masked stream URL:', vlcTargetUrl);
+      } catch (_) {
+        console.log('[EDU-IPTV][MPV] ensureLocalProxy failed, using original URL');
+      }
     }
 
     const safeTitle = String(title || 'EDU-IPTV PRO').replace(/[\r\n]/g, ' ').trim() || 'EDU-IPTV PRO';
@@ -498,13 +503,16 @@ class MpvController {
         ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--play-and-exit', '--fs-on-top']
         : [...commonArgs, '--no-embedded-video', '--play-and-exit']
       : commonArgs;
+    console.log('[EDU-IPTV][MPV] About to spawn VLC', { vlcPath, vlcArgs });
     const proc = spawn(vlcPath, vlcArgs, {
       detached: process.platform !== 'darwin',
       stdio: 'ignore',
     });
     this.vlcProc = proc;
+    console.log('[EDU-IPTV][MPV] VLC spawned', { pid: proc.pid, killed: proc.killed });
     if (process.platform === 'darwin') {
-      proc.on('exit', () => {
+      proc.on('exit', (code, signal) => {
+        console.log('[EDU-IPTV][MPV] VLC process exited', { code, signal, pid: proc.pid });
         if (this.vlcProc === proc) {
           this.vlcProc = null;
           this.onEvent('vlcEnded', {});
