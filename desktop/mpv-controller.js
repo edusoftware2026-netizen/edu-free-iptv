@@ -506,7 +506,7 @@ class MpvController {
     ];
     const vlcArgs = process.platform === 'darwin'
       ? tvMode
-        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--intf', 'dummy']
+        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top']
         : [...commonArgs, '--no-embedded-video', '--play-and-exit', '--intf', 'dummy']
       : commonArgs;
     console.log('[EDU-IPTV][MPV] About to spawn VLC', { vlcPath, vlcArgs });
