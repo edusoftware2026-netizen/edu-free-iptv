@@ -441,30 +441,32 @@ class MpvController {
     console.log('[EDU-IPTV][MPV] VLC path found:', vlcPath);
 
     let finalUrl = String(url || '');
-    if (/\.m3u8(\?|$)/i.test(finalUrl)) {
-      try {
-        const res = await fetch(finalUrl, {
-          method: 'GET',
-          headers: { 'User-Agent': 'Free-IPTV-Pro/2.0 (Android)', Accept: '*/*' },
-          redirect: 'follow',
-          signal: AbortSignal.timeout(3500),
-        });
-        const ct = String(res.headers.get('content-type') || '');
-        if (!res.ok || (/video\/mp2t|octet-stream/i.test(ct) && !/mpegurl/i.test(ct))) {
-          finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
-        } else {
-          const reader = res.body?.getReader?.();
-          if (reader) {
-            const { value } = await reader.read();
-            reader.cancel().catch(() => {});
-            const head = value ? Buffer.from(value.slice(0, 64)).toString('utf8').trimStart() : '';
-            if (head && !head.startsWith('#EXTM3U')) {
-              finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
+    if (process.platform !== 'darwin' || !tvMode) {
+      if (/\.m3u8(\?|$)/i.test(finalUrl)) {
+        try {
+          const res = await fetch(finalUrl, {
+            method: 'GET',
+            headers: { 'User-Agent': 'Free-IPTV-Pro/2.0 (Android)', Accept: '*/*' },
+            redirect: 'follow',
+            signal: AbortSignal.timeout(3500),
+          });
+          const ct = String(res.headers.get('content-type') || '');
+          if (!res.ok || (/video\/mp2t|octet-stream/i.test(ct) && !/mpegurl/i.test(ct))) {
+            finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
+          } else {
+            const reader = res.body?.getReader?.();
+            if (reader) {
+              const { value } = await reader.read();
+              reader.cancel().catch(() => {});
+              const head = value ? Buffer.from(value.slice(0, 64)).toString('utf8').trimStart() : '';
+              if (head && !head.startsWith('#EXTM3U')) {
+                finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
+              }
             }
           }
+        } catch (_) {
+          finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
         }
-      } catch (_) {
-        finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
       }
     }
 
@@ -479,14 +481,18 @@ class MpvController {
 
     let vlcTargetUrl = finalUrl;
     if (/^https?:\/\//i.test(finalUrl)) {
-      console.log('[EDU-IPTV][MPV] Calling ensureLocalProxy...');
-      try {
-        await this.ensureLocalProxy();
-        console.log('[EDU-IPTV][MPV] ensureLocalProxy done, proxyPort:', this.proxyPort);
-        vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
-        console.log('[EDU-IPTV][MPV] Masked stream URL:', vlcTargetUrl);
-      } catch (_) {
-        console.log('[EDU-IPTV][MPV] ensureLocalProxy failed, using original URL');
+      if (process.platform === 'darwin' && tvMode) {
+        console.log('[EDU-IPTV][MPV] macOS TV LIVE: using direct URL, skipping proxy');
+      } else {
+        console.log('[EDU-IPTV][MPV] Calling ensureLocalProxy...');
+        try {
+          await this.ensureLocalProxy();
+          console.log('[EDU-IPTV][MPV] ensureLocalProxy done, proxyPort:', this.proxyPort);
+          vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
+          console.log('[EDU-IPTV][MPV] Masked stream URL:', vlcTargetUrl);
+        } catch (_) {
+          console.log('[EDU-IPTV][MPV] ensureLocalProxy failed, using original URL');
+        }
       }
     }
 
@@ -500,7 +506,7 @@ class MpvController {
     ];
     const vlcArgs = process.platform === 'darwin'
       ? tvMode
-        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--play-and-exit', '--fs-on-top']
+        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--intf', 'dummy']
         : [...commonArgs, '--no-embedded-video', '--play-and-exit', '--intf', 'dummy']
       : commonArgs;
     console.log('[EDU-IPTV][MPV] About to spawn VLC', { vlcPath, vlcArgs });
