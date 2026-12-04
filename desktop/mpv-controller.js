@@ -475,7 +475,7 @@ class MpvController {
       this.vlcProc = null;
       try { prev.kill('SIGKILL'); } catch (_) {}
     }
-    if (process.platform === 'darwin') {
+    if (process.platform === 'darwin' && !tvMode) {
       try { spawnSync('pkill', ['-x', 'VLC'], { stdio: 'ignore' }); } catch (_) {}
     }
 
@@ -506,22 +506,17 @@ class MpvController {
     ];
     const vlcArgs = process.platform === 'darwin'
       ? tvMode
-        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top']
+        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--intf', 'macosx']
         : [...commonArgs, '--no-embedded-video', '--play-and-exit', '--intf', 'dummy']
       : commonArgs;
     console.log('[EDU-IPTV][MPV] About to spawn VLC', { vlcPath, vlcArgs });
-    let proc;
-    if (process.platform === 'darwin' && tvMode) {
-      proc = spawn('/usr/bin/open', ['-n', '-a', 'VLC', '--args', ...vlcArgs], {
-        detached: false,
-        stdio: 'ignore',
-      });
-    } else {
-      proc = spawn(vlcPath, vlcArgs, {
-        detached: process.platform !== 'darwin',
-        stdio: 'ignore',
-      });
-    }
+    const proc = spawn(vlcPath, vlcArgs, {
+      detached: false,
+      stdio: 'ignore',
+    });
+    proc.on('error', (err) => {
+      console.error('[EDU-IPTV][MPV] VLC spawn error', { message: err.message, code: err.code, vlcPath });
+    });
     this.vlcProc = proc;
     console.log('[EDU-IPTV][MPV] VLC spawned', { pid: proc.pid, killed: proc.killed });
     if (process.platform === 'darwin') {
