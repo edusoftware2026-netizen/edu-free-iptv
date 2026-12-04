@@ -510,10 +510,18 @@ class MpvController {
         : [...commonArgs, '--no-embedded-video', '--play-and-exit', '--intf', 'dummy']
       : commonArgs;
     console.log('[EDU-IPTV][MPV] About to spawn VLC', { vlcPath, vlcArgs });
-    const proc = spawn(vlcPath, vlcArgs, {
-      detached: process.platform !== 'darwin',
-      stdio: 'ignore',
-    });
+    let proc;
+    if (process.platform === 'darwin' && tvMode) {
+      proc = spawn('/usr/bin/open', ['-n', '-a', 'VLC', '--args', ...vlcArgs], {
+        detached: false,
+        stdio: 'ignore',
+      });
+    } else {
+      proc = spawn(vlcPath, vlcArgs, {
+        detached: process.platform !== 'darwin',
+        stdio: 'ignore',
+      });
+    }
     this.vlcProc = proc;
     console.log('[EDU-IPTV][MPV] VLC spawned', { pid: proc.pid, killed: proc.killed });
     if (process.platform === 'darwin') {
