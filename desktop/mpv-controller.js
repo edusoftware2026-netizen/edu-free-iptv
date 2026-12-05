@@ -506,53 +506,67 @@ class MpvController {
     ];
     const vlcArgs = process.platform === 'darwin'
       ? tvMode
-        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--no-playlist-tree', '--no-playlist-autostart']
+        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--no-playlist-tree']
         : [...commonArgs, '--no-embedded-video', '--play-and-exit', '--intf', 'dummy']
       : commonArgs;
     console.log('[EDU-IPTV][MPV] About to spawn VLC', { vlcPath, vlcArgs });
+
     let proc;
-    if (process.platform === 'darwin' && tvMode) {
-      proc = spawn('/usr/bin/open', ['-a', 'VLC', '--args', ...vlcArgs], {
-        detached: false,
-        stdio: 'ignore',
-      });
-    } else {
-      proc = spawn(vlcPath, vlcArgs, {
-        detached: process.platform !== 'darwin',
-        stdio: 'ignore',
-      });
-    }
-    proc.on('error', (err) => {
-      console.error('[EDU-IPTV][MPV] VLC launch error', { message: err.message, code: err.code, vlcPath });
+    proc = spawn(vlcPath, vlcArgs, {
+      detached: false,
+      stdio: 'ignore',
     });
+
+    proc.on('error', (err) => {
+      console.error('[EDU-IPTV][MPV] VLC spawn error', { message: err.message, code: err.code, vlcPath });
+      if (process.platform === 'darwin' && tvMode) {
+        try {
+          spawn('/usr/bin/open', ['-n', '-a', 'VLC', vlcTargetUrl], { stdio: 'ignore', detached: false });
+        } catch (_) {}
+      }
+    });
+
+    if (process.platform === 'darwin' && tvMode) {
+      const directProc = proc;
+      setTimeout(() => {
+        if (directProc.exitCode !== null && directProc.exitCode !== 0) {
+          console.error('[EDU-IPTV][MPV] VLC direct launch exited unexpectedly, using open fallback', {
+            code: directProc.exitCode,
+          });
+          try {
+            spawn('/usr/bin/open', ['-n', '-a', 'VLC', vlcTargetUrl], { stdio: 'ignore', detached: false });
+          } catch (_) {}
+        }
+      }, 1200);
+    }
+
     this.vlcProc = proc;
     console.log('[EDU-IPTV][MPV] VLC spawned', { pid: proc.pid, killed: proc.killed });
-    if (process.platform === 'darwin') {
-      proc.on('exit', (code, signal) => {
-        console.log('[EDU-IPTV][MPV] VLC process exited', { code, signal, pid: proc.pid });
-        if (this.vlcProc === proc) {
-          this.vlcProc = null;
-          this.onEvent('vlcEnded', {});
-        }
-      });
-      if (!tvMode) {
-        const applyVlcBounds = () => {
-          if (this.vlcProc !== proc) return;
-          const scriptLines = ['tell application "VLC"', 'activate'];
-          if (bounds && !bounds.fullscreen && bounds.w > 0 && bounds.h > 0) {
-            const left = Math.round(bounds.x);
-            const top = Math.round(bounds.y);
-            const right = Math.round(bounds.x + bounds.w);
-            const bottom = Math.round(bounds.y + bounds.h);
-            scriptLines.push('try', `set bounds of front window to {${left}, ${top}, ${right}, ${bottom}}`, 'end try');
-          }
-          scriptLines.push('end tell');
-          try { spawn('osascript', ['-e', scriptLines.join('\n')], { stdio: 'ignore' }); } catch (_) {}
-        };
-        setTimeout(applyVlcBounds, 450);
-        setTimeout(applyVlcBounds, 1150);
-        setTimeout(applyVlcBounds, 2200);
+
+    proc.on('exit', (code, signal) => {
+      console.log('[EDU-IPTV][MPV] VLC process exited', { code, signal, pid: proc.pid });
+      if (this.vlcProc === proc) {
+        this.vlcProc = null;
+        this.onEvent('vlcEnded', {});
       }
+    });
+    if (process.platform === 'darwin' && !tvMode) {
+      const applyVlcBounds = () => {
+        if (this.vlcProc !== proc) return;
+        const scriptLines = ['tell application "VLC"', 'activate'];
+        if (bounds && !bounds.fullscreen && bounds.w > 0 && bounds.h > 0) {
+          const left = Math.round(bounds.x);
+          const top = Math.round(bounds.y);
+          const right = Math.round(bounds.x + bounds.w);
+          const bottom = Math.round(bounds.y + bounds.h);
+          scriptLines.push('try', `set bounds of front window to {${left}, ${top}, ${right}, ${bottom}}`, 'end try');
+        }
+        scriptLines.push('end tell');
+        try { spawn('osascript', ['-e', scriptLines.join('\n')], { stdio: 'ignore' }); } catch (_) {}
+      };
+      setTimeout(applyVlcBounds, 450);
+      setTimeout(applyVlcBounds, 1150);
+      setTimeout(applyVlcBounds, 2200);
     } else {
       proc.unref();
     }
