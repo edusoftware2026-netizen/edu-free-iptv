@@ -183,12 +183,18 @@ ipcMain.handle('http:fetchText', async (_event, url, opts = {}) => {
 ipcMain.handle('player:getInfo', () => mpv.getPaths());
 
 ipcMain.handle('player:play', async (_event, opts = {}) => {
+  if (process.platform === 'darwin' && opts.layout) {
+    lastLayout = opts.layout;
+  }
   const bounds = computePhysicalBounds();
   await mpv.play({
     url: opts.url,
     startPositionMs: opts.startPositionMs || 0,
     bounds,
   });
+  if (process.platform === 'darwin') {
+    setTimeout(() => positionVideoWindow(), 150);
+  }
   return { ok: true };
 });
 

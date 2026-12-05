@@ -595,20 +595,35 @@ export async function play(item, options = {}) {
       layout = options.layout || layout;
       emit('start', { item: current.item, url, live, mode: 'desktop' });
       try {
-        const dpr = window.devicePixelRatio || 1;
+        const isMacLive = window.DesktopBridge?.platform === 'darwin' && !!live;
         if (layout) {
-          await dp.setLayout({
-            x: Math.round((layout.x || 0) / dpr),
-            y: Math.round((layout.y || 0) / dpr),
-            w: Math.round((layout.w || 0) / dpr),
-            h: Math.round((layout.h || 0) / dpr),
-            fullscreen: !!fullscreen,
-          });
+          if (isMacLive) {
+            await dp.setLayout({
+              x: Math.round(layout.x ?? layout.left ?? 0),
+              y: Math.round(layout.y ?? layout.top ?? 0),
+              w: Math.max(120, Math.round(layout.w ?? layout.width ?? 0)),
+              h: Math.max(80, Math.round(layout.h ?? layout.height ?? 0)),
+              fullscreen: !!fullscreen,
+            });
+          } else {
+            const dpr = window.devicePixelRatio || 1;
+            await dp.setLayout({
+              x: Math.round((layout.x ?? layout.left ?? 0) / dpr),
+              y: Math.round((layout.y ?? layout.top ?? 0) / dpr),
+              w: Math.max(120, Math.round((layout.w ?? layout.width ?? 0) / dpr)),
+              h: Math.max(80, Math.round((layout.h ?? layout.height ?? 0) / dpr)),
+              fullscreen: !!fullscreen,
+            });
+          }
         } else {
           await dp.setLayout({ fullscreen: true });
         }
         await dp.setVisibility(true);
-        await dp.play({ url, startPositionMs: Math.max(0, Math.round(startPosition * 1000)) });
+        await dp.play({
+          url,
+          startPositionMs: Math.max(0, Math.round(startPosition * 1000)),
+          layout: layout || null,
+        });
         Logger.info('DesktopPlayer', `Reproduciendo en mpv: ${title} (${live ? 'Live' : 'VOD'})`);
         if (item && live) store.setLastChannel(item);
         startProgress(item, live);
@@ -811,7 +826,7 @@ export async function setVisibility(visible) {
 }
 
 export async function setLayout(rect) {
-  if (!rect || rect.width <= 0 || rect.height <= 0) {
+  if (!rect) {
     if (current?.mode === 'native') {
       try { await plugin()?.setVisibility({ visible: false }); } catch (_) {}
     } else if (current?.mode === 'desktop') {
@@ -821,39 +836,67 @@ export async function setLayout(rect) {
     }
     return;
   }
-  const dpr = window.devicePixelRatio || 1;
-  const px = {
-    x: Math.max(0, Math.round(rect.left * dpr)),
-    y: Math.max(0, Math.round(rect.top * dpr)),
-    w: Math.max(1, Math.round(rect.width * dpr)),
-    h: Math.max(1, Math.round(rect.height * dpr)),
-  };
-  layout = px;
+
+  const left = rect.left ?? rect.x ?? 0;
+  const top = rect.top ?? rect.y ?? 0;
+  const width = rect.width ?? rect.w ?? 0;
+  const height = rect.height ?? rect.h ?? 0;
+
+  if (width <= 0 || height <= 0) {
+    if (current?.mode === 'native') {
+      try { await plugin()?.setVisibility({ visible: false }); } catch (_) {}
+    } else if (current?.mode === 'desktop') {
+      try { await desktopPlayer()?.setVisibility(false); } catch (_) {}
+    } else if (web?.root && !fullscreen) {
+      web.root.style.display = 'none';
+    }
+    return;
+  }
+
   if (current?.mode === 'native') {
+    const dpr = window.devicePixelRatio || 1;
+    const px = {
+      x: Math.max(0, Math.round(left * dpr)),
+      y: Math.max(0, Math.round(top * dpr)),
+      w: Math.max(1, Math.round(width * dpr)),
+      h: Math.max(1, Math.round(height * dpr)),
+    };
+    layout = px;
     try {
       await plugin()?.setLayout(px);
       await plugin()?.setVisibility({ visible: true });
     } catch (_) {}
   } else if (current?.mode === 'desktop') {
+    const isMacLive = window.DesktopBridge?.platform === 'darwin' && !!current.live;
+    const desktopLayout = isMacLive
+      ? {
+          x: Math.round(left),
+          y: Math.round(top),
+          w: Math.max(120, Math.round(width)),
+          h: Math.max(80, Math.round(height)),
+          fullscreen: !!fullscreen,
+        }
+      : {
+          x: Math.round(left),
+          y: Math.round(top),
+          w: Math.max(120, Math.round(width)),
+          h: Math.max(80, Math.round(height)),
+          fullscreen: !!fullscreen,
+        };
+    layout = desktopLayout;
     try {
-      await desktopPlayer()?.setLayout({
-        x: Math.round(rect.left),
-        y: Math.round(rect.top),
-        w: Math.round(rect.width),
-        h: Math.round(rect.height),
-        fullscreen: !!fullscreen,
-      });
+      await desktopPlayer()?.setLayout(desktopLayout);
       await desktopPlayer()?.setVisibility(true);
     } catch (_) {}
   } else if (web?.root && !fullscreen) {
     web.root.style.display = '';
     web.root.style.position = 'fixed';
-    web.root.style.left = Math.round(rect.left) + 'px';
-    web.root.style.top = Math.round(rect.top) + 'px';
+    web.root.style.left = Math.round(left) + 'px';
+    web.root.style.top = Math.round(top) + 'px';
     web.root.style.right = 'auto';
     web.root.style.bottom = 'auto';
-    web.root.style.width = Math.round(rect.width) + 'px';
-    web.root.style.height = Math.round(rect.height) + 'px';
+    web.root.style.width = Math.round(width) + 'px';
+    web.root.style.height = Math.round(height) + 'px';
     web.root.style.overflow = 'hidden';
     web.root.style.zIndex = '15';
   }
@@ -886,16 +929,29 @@ export async function exitFullscreen() {
   if (current?.mode === 'native' && layout) {
     try { await plugin()?.setLayout(layout); } catch (_) {}
   } else if (current?.mode === 'desktop' && layout) {
-    const dpr = window.devicePixelRatio || 1;
-    try {
-      await desktopPlayer()?.setLayout({
-        x: Math.round(layout.x / dpr),
-        y: Math.round(layout.y / dpr),
-        w: Math.round(layout.w / dpr),
-        h: Math.round(layout.h / dpr),
-        fullscreen: false,
-      });
-    } catch (_) {}
+    const isMacLive = window.DesktopBridge?.platform === 'darwin' && !!current.live;
+    if (isMacLive) {
+      try {
+        await desktopPlayer()?.setLayout({
+          x: Math.round(layout.x),
+          y: Math.round(layout.y),
+          w: Math.round(layout.w),
+          h: Math.round(layout.h),
+          fullscreen: false,
+        });
+      } catch (_) {}
+    } else {
+      const dpr = window.devicePixelRatio || 1;
+      try {
+        await desktopPlayer()?.setLayout({
+          x: Math.round(layout.x / dpr),
+          y: Math.round(layout.y / dpr),
+          w: Math.round(layout.w / dpr),
+          h: Math.round(layout.h / dpr),
+          fullscreen: false,
+        });
+      } catch (_) {}
+    }
   } else if (web?.root && layout) {
     const dpr = window.devicePixelRatio || 1;
     web.root.style.position = 'fixed';

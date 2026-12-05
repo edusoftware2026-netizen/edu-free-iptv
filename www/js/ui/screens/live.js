@@ -562,38 +562,56 @@ export default {
   getCenteredTestRect(rect) {
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
 
-    const scale = 1.25;
-    const width = Math.min(rect.width * scale, rect.width * 0.95);
-    const height = Math.min(rect.height * scale, rect.height * 0.60);
+    const topOffset = 68;
+    const padding = 20;
+
+    const availableWidth = Math.max(0, rect.width - padding * 2);
+    const availableHeight = Math.max(0, rect.height - topOffset - padding);
+
+    let w = availableWidth;
+    let h = Math.round(w * (9 / 16));
+
+    if (h > availableHeight) {
+      h = availableHeight;
+      w = Math.round(h * (16 / 9));
+    }
 
     return {
-      left: Math.round(rect.left + (rect.width - width) / 2),
-      top: Math.round(rect.top + (rect.height - height) / 2),
-      width: Math.round(width),
-      height: Math.round(height),
+      x: Math.round(rect.left + (rect.width - w) / 2),
+      y: Math.round(rect.top + topOffset + (availableHeight - h) / 2),
+      w: Math.max(120, Math.round(w)),
+      h: Math.max(80, Math.round(h)),
+      fullscreen: false,
     };
   },
 
   scheduleLayout() {
     cancelAnimationFrame(this.layoutRaf);
     this.layoutRaf = requestAnimationFrame(() => {
-      if (!this.stageEl || !Player.getCurrent() || Player.isFullscreen()) return;
-      if (document.querySelector('.modal-root.is-open')) {
-        try { Player?.setVisibility?.(false); } catch (_) {}
-        return;
-      }
-      if (window.innerWidth < 840 && this.mobileView !== 'player') {
-        try { Player?.setVisibility?.(false); } catch (_) {}
-        return;
-      }
-      const stageRect = this.stageEl.getBoundingClientRect();
-      const rect = this.getCenteredTestRect(stageRect);
-      if (rect) {
-        Player.setLayout(rect);
-        try { Player?.setVisibility?.(true); } catch (_) {}
-      } else {
-        try { Player?.setVisibility?.(false); } catch (_) {}
-      }
+      requestAnimationFrame(() => {
+        if (!this.stageEl || !Player.getCurrent() || Player.isFullscreen()) return;
+
+        if (document.querySelector('.modal-root.is-open')) {
+          try { Player?.setVisibility?.(false); } catch (_) {}
+          return;
+        }
+
+        if (window.innerWidth < 840 && this.mobileView !== 'player') {
+          try { Player?.setVisibility?.(false); } catch (_) {}
+          return;
+        }
+
+        const stageRect = this.stageEl.getBoundingClientRect();
+        if (stageRect.width < 100) return;
+
+        const rect = this.getCenteredTestRect(stageRect);
+        if (rect) {
+          Player.setLayout(rect);
+          try { Player?.setVisibility?.(true); } catch (_) {}
+        } else {
+          try { Player?.setVisibility?.(false); } catch (_) {}
+        }
+      });
     });
   },
 
