@@ -251,8 +251,13 @@ app.whenReady().then(() => {
   // macOS: Escape global cierra VLC aunque tenga el foco (mpv.stop() ejecuta pkill -x VLC).
   if (process.platform === 'darwin') {
     globalShortcut.register('Escape', () => {
-      console.log('[EDU-IPTV][MAIN] Escape global pressed, stopping VLC');
-      try { mpv?.stop(); } catch (_) {}
+      if (!mainWin || mainWin.isDestroyed()) return;
+      if (mainWin.isFullScreen()) {
+        mainWin.setFullScreen(false);
+        mainWin.webContents.send('player:event', { type: 'exitFullscreen', data: { fullscreen: false } });
+        mainWin.show();
+        mainWin.focus();
+      }
     });
   }
 });

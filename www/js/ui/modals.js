@@ -27,6 +27,7 @@ import {
 import { renderQrSvg } from '../core/qr.js';
 
 const STORAGE_COUNTRIES_KEY = 'free_iptv_selected_countries';
+let activeCatalogLoading = null;
 
 /**
  * Modal de seleccion de paises de habla hispana para canales Free.
@@ -251,10 +252,18 @@ export function openFreeCountriesModal() {
 
       setTimeout(() => {
         m.close();
-        navigate('/live');
-        toast('Canales Free cargados correctamente', 'ok', 2500);
-      }, 600);
+        activeCatalogLoading = null;
+        if (onComplete) {
+          onComplete();
+        } else {
+          navigate('/live');
+        }
+        toast(`Lista ${name} cargada al 100%`, 'ok', 2500);
+        resolve();
+      }, 550);
     } catch (err) {
+      activeCatalogLoading = null;
+
       const statusEl = m.root.querySelector('#load-progress-status');
       if (statusEl) {
         statusEl.innerHTML = `<span style="color:var(--danger)">Error: ${escapeHtml(err?.message || 'Fallo al cargar canales')}</span>`;
@@ -280,6 +289,11 @@ export function showCatalogLoadingModal(profile, {
   force = true,
   onComplete = null,
 } = {}) {
+  const profileKey = String(profile?.id || profile?.url || profile?.server || 'default');
+  if (activeCatalogLoading?.profileKey === profileKey) {
+    return activeCatalogLoading.promise;
+  }
+
   const isXtream = profile?.type === 'xtream';
   const name = profile?.name || (isXtream ? 'Xtream Codes' : 'Lista M3U');
 
@@ -314,7 +328,9 @@ export function showCatalogLoadingModal(profile, {
 
   cancelBtn?.addEventListener('click', () => m.close());
 
-  return new Promise(async (resolve, reject) => {
+  activeCatalogLoading = { profileKey, promise: null };
+
+  const loadingPromise = new Promise(async (resolve, reject) => {
     try {
       const runner = force ? refreshCatalog : loadCatalog;
       await runner(profile, {
@@ -332,6 +348,7 @@ export function showCatalogLoadingModal(profile, {
 
       setTimeout(() => {
         m.close();
+        activeCatalogLoading = null;
         if (onComplete) {
           onComplete();
         } else {
@@ -341,6 +358,8 @@ export function showCatalogLoadingModal(profile, {
         resolve();
       }, 550);
     } catch (err) {
+      activeCatalogLoading = null;
+
       if (statusEl) {
         statusEl.innerHTML = `<span style="color:var(--danger)">Error: ${escapeHtml(err?.message || 'Fallo al cargar lista')}</span>`;
       }
@@ -351,6 +370,10 @@ export function showCatalogLoadingModal(profile, {
       reject(err);
     }
   });
+
+  activeCatalogLoading.promise = loadingPromise;
+
+  return loadingPromise;
 }
 
 /**
