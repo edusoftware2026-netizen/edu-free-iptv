@@ -20,6 +20,7 @@ let mpegtsPlayer = null;
 let progressTimer = 0;
 let lastSaved = 0;
 let fullscreen = false;
+let macLiveAutoFullscreenPending = false;
 let retriedFormat = false;
 let isStartingPlayback = false;
 let startLockTimer = 0;
@@ -84,6 +85,17 @@ function bindDesktop() {
     if (ev?.type === 'state') {
       if (ev.data?.playing || ev.data?.state === 'ready' || ev.data?.state === 'ended') {
         releaseStartLock();
+      }
+      if (
+        ev.data?.state === 'ready' &&
+        macLiveAutoFullscreenPending &&
+        window.DesktopBridge?.platform === 'darwin' &&
+        current?.live &&
+        current?.mode === 'desktop' &&
+        !fullscreen
+      ) {
+        macLiveAutoFullscreenPending = false;
+        enterFullscreen().catch(() => {});
       }
       emit('state', ev.data);
     } else if (ev?.type === 'error') {
@@ -619,6 +631,9 @@ export async function play(item, options = {}) {
           await dp.setLayout({ fullscreen: true });
         }
         await dp.setVisibility(true);
+        if (isMacLive) {
+          macLiveAutoFullscreenPending = true;
+        }
         await dp.play({
           url,
           startPositionMs: Math.max(0, Math.round(startPosition * 1000)),
@@ -752,6 +767,7 @@ export async function play(item, options = {}) {
 }
 
 export async function stop({ silent = false, keepLock = false } = {}) {
+  macLiveAutoFullscreenPending = false;
   clearVlcFallback();
   if (!keepLock) releaseStartLock();
   stopProgress();
