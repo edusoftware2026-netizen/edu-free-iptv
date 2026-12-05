@@ -464,8 +464,11 @@ class MpvController {
     console.log('[EDU-IPTV][MPV] VLC path found:', vlcPath);
 
     let finalUrl = String(url || '');
-    // Detección m3u8 vs TS real: misma lógica en todas las plataformas (incluida macOS TV/LIVE).
-    if (/\.m3u8(\?|$)/i.test(finalUrl)) {
+    if (process.platform === 'darwin' && tvMode) {
+      // TV LIVE macOS: conservar siempre la URL original .m3u8/.ts y evitar inspección/proxy.
+      // VLC recibe directamente el canal seleccionado.
+      finalUrl = String(url || '');
+    } else if (/\.m3u8(\?|$)/i.test(finalUrl)) {
       try {
         const res = await fetch(finalUrl, {
           method: 'GET',
@@ -503,16 +506,18 @@ class MpvController {
 
     let vlcTargetUrl = finalUrl;
     if (/^https?:\/\//i.test(finalUrl)) {
-      // Mismo comportamiento que Windows en todas las plataformas (incluida macOS TV/LIVE):
-      // VLC solo recibe la URL enmascarada del proxy local, nunca las credenciales Xtream.
-      console.log('[EDU-IPTV][MPV] Calling ensureLocalProxy...');
-      try {
-        await this.ensureLocalProxy();
-        console.log('[EDU-IPTV][MPV] ensureLocalProxy done, proxyPort:', this.proxyPort);
-        vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
-        console.log('[EDU-IPTV][MPV] Masked stream URL:', vlcTargetUrl);
-      } catch (_) {
-        console.log('[EDU-IPTV][MPV] ensureLocalProxy failed, using original URL');
+      if (process.platform === 'darwin' && tvMode) {
+        console.log('[EDU-IPTV][MPV] macOS TV LIVE: using direct URL, skipping proxy');
+      } else {
+        console.log('[EDU-IPTV][MPV] Calling ensureLocalProxy...');
+        try {
+          await this.ensureLocalProxy();
+          console.log('[EDU-IPTV][MPV] ensureLocalProxy done, proxyPort:', this.proxyPort);
+          vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
+          console.log('[EDU-IPTV][MPV] Masked stream URL:', vlcTargetUrl);
+        } catch (_) {
+          console.log('[EDU-IPTV][MPV] ensureLocalProxy failed, using original URL');
+        }
       }
     }
 
@@ -526,7 +531,7 @@ class MpvController {
     ];
     const vlcArgs = process.platform === 'darwin'
       ? tvMode
-        ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--no-playlist-tree']
+        ? ['--no-one-instance', '--no-playlist-enqueue', ...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--no-playlist-tree']
         : [...commonArgs, '--no-embedded-video', '--play-and-exit', '--intf', 'dummy']
       : commonArgs;
     // Registro mantenido para pruebas: se loguean los argumentos pero con la URL original redactada
@@ -546,9 +551,7 @@ class MpvController {
     proc.on('error', (err) => {
       console.error('[EDU-IPTV][MPV] VLC spawn error', { message: err.message, code: err.code, vlcPath });
       if (process.platform === 'darwin' && tvMode) {
-        try {
-          spawn('/usr/bin/open', ['-n', '-a', 'VLC', vlcTargetUrl], { stdio: 'ignore', detached: false });
-        } catch (_) {}
+        this.onEvent('vlcEnded', {});
       }
     });
 
@@ -556,12 +559,13 @@ class MpvController {
       const directProc = proc;
       setTimeout(() => {
         if (directProc.exitCode !== null && directProc.exitCode !== 0) {
-          console.error('[EDU-IPTV][MPV] VLC direct launch exited unexpectedly, using open fallback', {
+          console.error('[EDU-IPTV][MPV] VLC direct launch exited unexpectedly', {
             code: directProc.exitCode,
           });
-          try {
-            spawn('/usr/bin/open', ['-n', '-a', 'VLC', vlcTargetUrl], { stdio: 'ignore', detached: false });
-          } catch (_) {}
+          if (this.vlcProc === directProc) {
+            this.vlcProc = null;
+            this.onEvent('vlcEnded', {});
+          }
         }
       }, 1200);
     }
