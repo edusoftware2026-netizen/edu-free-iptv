@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, screen, globalShortcut } = require('electron');
+const { app, BrowserWindow, ipcMain, screen } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { MpvController } = require('./mpv-controller');
@@ -110,6 +110,7 @@ mpv = new MpvController((type, data) => {
   }
   if (type === 'vlcEnded' && mainWin && !mainWin.isDestroyed()) {
     console.log('[EDU-IPTV][MAIN] vlcEnded event received');
+    if (mainWin.isFullScreen()) mainWin.setFullScreen(false);
     if (mainWin.isMinimized()) mainWin.restore();
     mainWin.show();
     mainWin.focus();
@@ -248,18 +249,6 @@ console.log('[EDU-IPTV][MAIN] app.whenReady registering...');
 app.whenReady().then(() => {
   console.log('[EDU-IPTV][MAIN] app is ready, calling createWindow()');
   createWindow();
-  // macOS: Escape global cierra VLC aunque tenga el foco (mpv.stop() ejecuta pkill -x VLC).
-  if (process.platform === 'darwin') {
-    globalShortcut.register('Escape', () => {
-      if (!mainWin || mainWin.isDestroyed()) return;
-      if (mainWin.isFullScreen()) {
-        mainWin.setFullScreen(false);
-        mainWin.webContents.send('player:event', { type: 'exitFullscreen', data: { fullscreen: false } });
-        mainWin.show();
-        mainWin.focus();
-      }
-    });
-  }
 });
 app.on('window-all-closed', () => {
   console.log('[EDU-IPTV][MAIN] window-all-closed');

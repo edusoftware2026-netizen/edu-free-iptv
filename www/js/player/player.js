@@ -107,6 +107,10 @@ function bindDesktop() {
       emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
     } else if (ev?.type === 'exitFullscreen') {
       exitFullscreen();
+    } else if (ev?.type === 'vlcEnded') {
+      macLiveAutoFullscreenPending = false;
+      exitFullscreen().catch(() => {});
+      stop({ silent: false }).catch(() => {});
     } else if (ev?.type === 'toggleFullscreen') {
       if (isFullscreen()) exitFullscreen();
       else enterFullscreen();
