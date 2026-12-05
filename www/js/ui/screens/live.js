@@ -559,6 +559,23 @@ export default {
     });
   },
 
+  getCenteredTestRect(rect) {
+    if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+
+    const scale = 1.25;
+    const maxWidth = window.innerWidth * 0.75;
+    const maxHeight = window.innerHeight * 0.75;
+    const width = Math.min(rect.width * scale, maxWidth);
+    const height = Math.min(rect.height * scale, maxHeight);
+
+    return {
+      left: Math.max(0, Math.round((window.innerWidth - width) / 2)),
+      top: Math.max(0, Math.round((window.innerHeight - height) / 2)),
+      width: Math.round(width),
+      height: Math.round(height),
+    };
+  },
+
   scheduleLayout() {
     cancelAnimationFrame(this.layoutRaf);
     this.layoutRaf = requestAnimationFrame(() => {
@@ -571,8 +588,9 @@ export default {
         try { Player?.setVisibility?.(false); } catch (_) {}
         return;
       }
-      const rect = this.stageEl.getBoundingClientRect();
-      if (rect.width > 0 && rect.height > 0) {
+      const stageRect = this.stageEl.getBoundingClientRect();
+      const rect = this.getCenteredTestRect(stageRect);
+      if (rect) {
         Player.setLayout(rect);
         try { Player?.setVisibility?.(true); } catch (_) {}
       } else {
@@ -679,7 +697,8 @@ export default {
 
       toast(`Conectando con ${item.name}...`, 'info', 1400);
       const stageRect = this.stageEl ? this.stageEl.getBoundingClientRect() : null;
-      await Player.play(item, { url, live: true, title: item.name, layout: stageRect });
+      const testLayout = this.getCenteredTestRect(stageRect);
+      await Player.play(item, { url, live: true, title: item.name, layout: testLayout });
       this.scheduleLayout();
     } catch (err) {
       this.handleChannelError(err?.message || 'Error al conectar el canal');
