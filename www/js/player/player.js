@@ -575,10 +575,13 @@ export async function play(item, options = {}) {
     }
   }
 
-  // 2.5) Windows Desktop (Electron + mpv embebido / VLC fallback)
+  // 2.5) Desktop (Electron + mpv embebido / VLC fallback) — misma lógica en Windows y macOS:
+  //      1) si hay mpv, reproducir PRIMERO con el reproductor interno;
+  //      2) si no hay mpv pero hay VLC, intentar dentro de la app (web/HLS) y abrir VLC solo si falla.
   const dp = desktopPlayer();
   if (dp && engine !== 'web') {
     const info = await dp.getInfo().catch(() => null);
+    console.log('[EDU-IPTV][PLAYER] desktop getInfo', { platform: window.DesktopBridge?.platform, hasMpv: !!info?.hasMpv, hasVlc: !!info?.hasVlc });
     if (info?.hasMpv) {
       bindDesktop();
       current = {
@@ -614,35 +617,19 @@ export async function play(item, options = {}) {
         return current;
       } catch (err) {
         Logger.warn('Player', 'mpv desktop fallo, usando web', err?.message || err);
+        // Fallback interno->VLC también en macOS: si mpv no arrancó y hay VLC, abrir VLC tras la web.
+        if (!info?.hasVlc) return null;
       }
-    } else if (info?.hasVlc) {
+    }
+    if (info?.hasVlc) {
       layout = options.layout || null;
       const cssBox = layout ? toCssBox(layout) : null;
       const vlcBox = cssBox
         ? { x: cssBox.left, y: cssBox.top, w: cssBox.width, h: cssBox.height, fullscreen: false }
         : null;
 
-      const macLiveToVlc = window.DesktopBridge?.platform === 'darwin' && !!live;
-      if (macLiveToVlc) {
-        current = {
-          item: item || null,
-          url,
-          title,
-          live,
-          mode: 'desktop',
-          startedAt: Date.now(),
-        };
-        emit('start', { item: current.item, url, live, mode: 'desktop' });
-        const opened = await dp.openVlc(url, title, null, true);
-        Logger.info('DesktopPlayer', `${opened ? 'VLC iniciado' : 'VLC no pudo iniciarse'}: ${title} (macOS LIVE)`);
-        if (opened && item && live) store.setLastChannel(item);
-        releaseStartLock();
-        if (!opened) emit('error', { message: 'VLC no pudo iniciarse', url, title });
-        else emit('ready', { mode: 'desktop' });
-        return current;
-      }
-
-      // Automático: intentar primero dentro de la app (columna 3) y solo abrir VLC si falla o no decodifica.
+      // Automático (Windows y macOS por igual): intentar primero dentro de la app (columna 3)
+      // y solo abrir VLC si falla o no decodifica. Se elimina el atajo macOS-LIVE→VLC directo.
       clearVlcFallback();
       const token = ++vlcFallbackToken;
       current = {

@@ -19,14 +19,16 @@ function findBinary(candidates) {
 function redactStreamUrl(url) {
   const value = String(url || '').trim();
   if (!value) return 'URL no disponible';
+  // Xtream en path: /live/<user>/<pass>/..., /movie/..., /series/...
+  const masked = value.replace(/(\/(?:live|movie|series)\/)[^/\s]+\/[^/\s]+\//gi, '$1***/***\/');
   try {
-    const parsed = new URL(value);
+    const parsed = new URL(masked);
     for (const key of ['username', 'password', 'token', 'key', 'auth', 'user', 'pass', 'p', 'u']) {
       if (parsed.searchParams.has(key)) parsed.searchParams.set(key, '***');
     }
     return parsed.toString();
   } catch (_) {
-    return value.replace(/(username|password|token|key|auth|user|pass|p|u)=([^&\s]+)/gi, '$1=***');
+    return masked.replace(/(username|password|token|key|auth|user|pass|p|u)=([^&\s]+)/gi, '$1=***');
   }
 }
 
@@ -52,16 +54,28 @@ class MpvController {
   getPaths() {
     console.log('[EDU-IPTV][MPV] getPaths() called, platform:', process.platform);
     if (process.platform === 'darwin') {
-      const useMpv = process.env.EDU_USE_MPV === '1';
-      const resBin = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'mpv') : '';
-      const localBin = path.join(__dirname, 'bin', 'mpv');
-      const mpvPath = useMpv ? findBinary([
+      // macOS: misma lógica que Windows — buscar mpv SIEMPRE (reproductor interno primero).
+      // EDU_USE_MPV=0 permite desactivarlo explícitamente para pruebas; por defecto está activo.
+      const mpvDisabled = process.env.EDU_USE_MPV === '0';
+      const resBin = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'macos', 'mpv') : '';
+      const resBinFlat = process.resourcesPath ? path.join(process.resourcesPath, 'bin', 'mpv') : '';
+      const localBin = path.join(__dirname, 'bin', 'macos', 'mpv');
+      let mpvPath = mpvDisabled ? '' : findBinary([
         resBin,
+        resBinFlat,
         localBin,
         '/opt/homebrew/bin/mpv',
         '/usr/local/bin/mpv',
         '/Applications/mpv.app/Contents/MacOS/mpv',
-      ]) : '';
+      ]);
+      // Última alternativa: mpv en el PATH del sistema (`which mpv`).
+      if (!mpvPath && !mpvDisabled) {
+        try {
+          const r = spawnSync('which', ['mpv'], { encoding: 'utf8' });
+          const found = String(r.stdout || '').trim();
+          if (r.status === 0 && found && fs.existsSync(found)) mpvPath = found;
+        } catch (_) {}
+      }
 
       const vlcPath = findBinary([
         '/Applications/VLC.app/Contents/MacOS/VLC',
@@ -115,11 +129,13 @@ class MpvController {
     } catch (_) {}
 
     const isWin = process.platform === 'win32';
+    const isMac = process.platform === 'darwin';
     const args = [
       '--idle=yes',
       '--keep-open=no',
       '--hwdec=auto-safe',
       ...(isWin ? ['--vo=gpu', '--show-in-taskbar=no', '--no-taskbar-progress'] : []),
+      ...(isMac ? ['--force-window=yes', '--input-vo-keyboard=no'] : []),
       '--no-border',
       '--ontop',
       '--osc=yes',
@@ -138,6 +154,12 @@ class MpvController {
     this.proc = spawn(mpvPath, args, {
       stdio: 'ignore',
       windowsHide: false,
+    });
+
+    this.proc.on('error', (err) => {
+      console.error('[EDU-IPTV][MPV] mpv spawn error', { message: err.message, code: err.code, mpvPath });
+      this.cleanupSocket();
+      this.proc = null;
     });
 
     this.proc.on('exit', () => {
@@ -271,12 +293,13 @@ class MpvController {
   }
 
   async stop() {
-    if (process.platform === 'darwin') {
-      try { spawnSync('pkill', ['-x', 'VLC'], { stdio: 'ignore' }); } catch (_) {}
-    }
     if (this.vlcProc) {
       try { this.vlcProc.kill('SIGKILL'); } catch (_) {}
       this.vlcProc = null;
+    }
+    if (process.platform === 'darwin') {
+      // macOS: no se usa mpv externo embebido en esta ruta de prueba; limpiar VLC propio sin pkill global.
+      console.log('[EDU-IPTV][MPV] stop(): cleaned own VLC process (no global pkill)');
     }
     if (this.socket && !this.socket.destroyed) {
       await this.command(['stop']).catch(() => {});
@@ -433,7 +456,7 @@ class MpvController {
 
   async openVlcFallback(url, title, bounds = null, tvMode = false) {
     const { vlcPath, hasVlc } = this.getPaths();
-    console.log('[EDU-IPTV][MPV] openVlcFallback called', { url, title, bounds, tvMode, hasVlc, vlcPath, platform: process.platform });
+    console.log('[EDU-IPTV][MPV] openVlcFallback called', { url: redactStreamUrl(url), title, bounds, tvMode, hasVlc, vlcPath, platform: process.platform });
     if (!vlcPath) {
       console.log('[EDU-IPTV][MPV] VLC path NOT found, returning false');
       return false;
@@ -441,32 +464,31 @@ class MpvController {
     console.log('[EDU-IPTV][MPV] VLC path found:', vlcPath);
 
     let finalUrl = String(url || '');
-    if (process.platform !== 'darwin' || !tvMode) {
-      if (/\.m3u8(\?|$)/i.test(finalUrl)) {
-        try {
-          const res = await fetch(finalUrl, {
-            method: 'GET',
-            headers: { 'User-Agent': 'Free-IPTV-Pro/2.0 (Android)', Accept: '*/*' },
-            redirect: 'follow',
-            signal: AbortSignal.timeout(3500),
-          });
-          const ct = String(res.headers.get('content-type') || '');
-          if (!res.ok || (/video\/mp2t|octet-stream/i.test(ct) && !/mpegurl/i.test(ct))) {
-            finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
-          } else {
-            const reader = res.body?.getReader?.();
-            if (reader) {
-              const { value } = await reader.read();
-              reader.cancel().catch(() => {});
-              const head = value ? Buffer.from(value.slice(0, 64)).toString('utf8').trimStart() : '';
-              if (head && !head.startsWith('#EXTM3U')) {
-                finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
-              }
+    // Detección m3u8 vs TS real: misma lógica en todas las plataformas (incluida macOS TV/LIVE).
+    if (/\.m3u8(\?|$)/i.test(finalUrl)) {
+      try {
+        const res = await fetch(finalUrl, {
+          method: 'GET',
+          headers: { 'User-Agent': 'Free-IPTV-Pro/2.0 (Android)', Accept: '*/*' },
+          redirect: 'follow',
+          signal: AbortSignal.timeout(3500),
+        });
+        const ct = String(res.headers.get('content-type') || '');
+        if (!res.ok || (/video\/mp2t|octet-stream/i.test(ct) && !/mpegurl/i.test(ct))) {
+          finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
+        } else {
+          const reader = res.body?.getReader?.();
+          if (reader) {
+            const { value } = await reader.read();
+            reader.cancel().catch(() => {});
+            const head = value ? Buffer.from(value.slice(0, 64)).toString('utf8').trimStart() : '';
+            if (head && !head.startsWith('#EXTM3U')) {
+              finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
             }
           }
-        } catch (_) {
-          finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
         }
+      } catch (_) {
+        finalUrl = finalUrl.replace(/\.m3u8(\?|$)/i, '.ts$1');
       }
     }
 
@@ -481,18 +503,16 @@ class MpvController {
 
     let vlcTargetUrl = finalUrl;
     if (/^https?:\/\//i.test(finalUrl)) {
-      if (process.platform === 'darwin' && tvMode) {
-        console.log('[EDU-IPTV][MPV] macOS TV LIVE: using direct URL, skipping proxy');
-      } else {
-        console.log('[EDU-IPTV][MPV] Calling ensureLocalProxy...');
-        try {
-          await this.ensureLocalProxy();
-          console.log('[EDU-IPTV][MPV] ensureLocalProxy done, proxyPort:', this.proxyPort);
-          vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
-          console.log('[EDU-IPTV][MPV] Masked stream URL:', vlcTargetUrl);
-        } catch (_) {
-          console.log('[EDU-IPTV][MPV] ensureLocalProxy failed, using original URL');
-        }
+      // Mismo comportamiento que Windows en todas las plataformas (incluida macOS TV/LIVE):
+      // VLC solo recibe la URL enmascarada del proxy local, nunca las credenciales Xtream.
+      console.log('[EDU-IPTV][MPV] Calling ensureLocalProxy...');
+      try {
+        await this.ensureLocalProxy();
+        console.log('[EDU-IPTV][MPV] ensureLocalProxy done, proxyPort:', this.proxyPort);
+        vlcTargetUrl = this.registerMaskedStream(finalUrl, true);
+        console.log('[EDU-IPTV][MPV] Masked stream URL:', vlcTargetUrl);
+      } catch (_) {
+        console.log('[EDU-IPTV][MPV] ensureLocalProxy failed, using original URL');
       }
     }
 
@@ -509,7 +529,13 @@ class MpvController {
         ? [...commonArgs, '--fullscreen', '--no-embedded-video', '--fs-on-top', '--no-playlist-tree']
         : [...commonArgs, '--no-embedded-video', '--play-and-exit', '--intf', 'dummy']
       : commonArgs;
-    console.log('[EDU-IPTV][MPV] About to spawn VLC', { vlcPath, vlcArgs });
+    // Registro mantenido para pruebas: se loguean los argumentos pero con la URL original redactada
+    // (vlcTargetUrl ya está enmascarada por el proxy local, sin credenciales).
+    console.log('[EDU-IPTV][MPV] About to spawn VLC', {
+      vlcPath,
+      vlcArgs: vlcArgs.map((a) => (a === vlcTargetUrl ? a : a.replace(String(url || ''), redactStreamUrl(url)))),
+      originalUrl: redactStreamUrl(url),
+    });
 
     let proc;
     proc = spawn(vlcPath, vlcArgs, {

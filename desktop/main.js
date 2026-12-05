@@ -225,7 +225,7 @@ ipcMain.handle('player:setVisibility', async (_e, visible) => {
 ipcMain.handle('player:getPosition', async () => ({ positionMs: await mpv.getPositionMs() }));
 ipcMain.handle('player:getDuration', async () => ({ durationMs: await mpv.getDurationMs() }));
 ipcMain.handle('player:openVlc', (_e, url, title, box, tvMode) => {
-  console.log('[EDU-IPTV][MAIN] player:openVlc called', { url, title, box, tvMode, platform: process.platform });
+  console.log('[EDU-IPTV][MAIN] player:openVlc called', { url: String(url || '').replace(/(\/(?:live|movie|series)\/)[^/\s]+\/[^/\s]+\//gi, '$1***/***\/'), title, box, tvMode, platform: process.platform });
   if (box && !box.fullscreen && box.w > 0 && box.h > 0) {
     lastLayout = { x: box.x, y: box.y, w: box.w, h: box.h, fullscreen: false };
   } else {
