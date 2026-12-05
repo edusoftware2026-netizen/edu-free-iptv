@@ -563,14 +563,12 @@ export default {
     if (!rect || rect.width <= 0 || rect.height <= 0) return null;
 
     const scale = 1.25;
-    const maxWidth = window.innerWidth * 0.75;
-    const maxHeight = window.innerHeight * 0.75;
-    const width = Math.min(rect.width * scale, maxWidth);
-    const height = Math.min(rect.height * scale, maxHeight);
+    const width = Math.min(rect.width * scale, rect.width * 0.95);
+    const height = Math.min(rect.height * scale, rect.height * 0.60);
 
     return {
-      left: Math.max(0, Math.round((window.innerWidth - width) / 2)),
-      top: Math.max(0, Math.round((window.innerHeight - height) / 2)),
+      left: Math.round(rect.left + (rect.width - width) / 2),
+      top: Math.round(rect.top + (rect.height - height) / 2),
       width: Math.round(width),
       height: Math.round(height),
     };
