@@ -37,6 +37,7 @@ function formatArg(arg) {
 
 function redactSensitive(text) {
   return String(text || '')
+    .replace(/(\/(?:live|movie|series)\/)[^/\s]+\/[^/\s]+\//gi, '$1***/***\/')
     .replace(/(username|password|user|pass|token)=([^&\s]+)/gi, '$1=***')
     .replace(/(https?:\/\/)([^:@\s]+):([^@\s]+)@/gi, '$1***:***@');
 }
