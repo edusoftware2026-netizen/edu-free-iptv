@@ -171,6 +171,7 @@ async function load(root, { force = false } = {}) {
   const label = root.querySelector('#home-progress-label');
   if (progress) progress.classList.remove('hidden');
 
+  const prevUpdatedAt = store.state.catalogUpdatedAt;
   try {
     const runner = force ? refreshCatalog : loadCatalog;
     await runner(profile, {
@@ -186,10 +187,10 @@ async function load(root, { force = false } = {}) {
     if (bar) bar.style.width = '100%';
     if (pct) pct.textContent = '100%';
     if (label) label.textContent = 'Listo';
-    setTimeout(() => {
+    if (store.state.catalogUpdatedAt === prevUpdatedAt) {
       paint(root);
       Focus.attach(root, { initial: '#hero-btn-live' });
-    }, 450);
+    }
   } catch (err) {
     store.setError(err?.message || 'Error cargando catalogo');
     paint(root);

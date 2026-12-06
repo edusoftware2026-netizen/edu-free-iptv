@@ -37,9 +37,10 @@ function formatArg(arg) {
 
 function redactSensitive(text) {
   return String(text || '')
-    .replace(/(\/(?:live|movie|series)\/)[^/\s]+\/[^/\s]+\//gi, '$1***/***\/')
-    .replace(/(username|password|user|pass|token)=([^&\s]+)/gi, '$1=***')
-    .replace(/(https?:\/\/)([^:@\s]+):([^@\s]+)@/gi, '$1***:***@');
+    .replace(/(https?:\/\/)([^:@\s"']+):([^@\s"']+)@/gi, '$1***:***@')
+    .replace(/(\/(?:live|movie|series|timeshift)\/)[^/\s"']+\/[^/\s"']+\//gi, '$1***/***/')
+    .replace(/([?&](?:username|password|user|pass|token|auth|key|jwt|u|p)=)[^&\s"']+/gi, '$1***')
+    .replace(/https?:\/\/(?!127\.0\.0\.1(?::\d+)?|localhost(?::\d+)?)[^\s"'`<>]+/gi, '[URL oculta]');
 }
 
 function line(level, tag, args) {

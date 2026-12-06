@@ -252,18 +252,10 @@ export function openFreeCountriesModal() {
 
       setTimeout(() => {
         m.close();
-        activeCatalogLoading = null;
-        if (onComplete) {
-          onComplete();
-        } else {
-          navigate('/live');
-        }
-        toast(`Lista ${name} cargada al 100%`, 'ok', 2500);
-        resolve();
-      }, 550);
+        navigate('/live');
+        toast('Canales Free cargados correctamente', 'ok', 2500);
+      }, 600);
     } catch (err) {
-      activeCatalogLoading = null;
-
       const statusEl = m.root.querySelector('#load-progress-status');
       if (statusEl) {
         statusEl.innerHTML = `<span style="color:var(--danger)">Error: ${escapeHtml(err?.message || 'Fallo al cargar canales')}</span>`;

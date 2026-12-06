@@ -102,15 +102,16 @@ function bindDesktop() {
       releaseStartLock();
       const detail = ev.data?.message || 'Error mpv';
       const url = ev.data?.url || '';
-      const logMessage = url ? `${detail}\nCanal exacto: ${url}` : detail;
-      Logger.error('DesktopPlayer', logMessage);
+      Logger.error('DesktopPlayer', detail);
       emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
     } else if (ev?.type === 'exitFullscreen') {
       exitFullscreen();
     } else if (ev?.type === 'vlcEnded') {
       macLiveAutoFullscreenPending = false;
-      exitFullscreen().catch(() => {});
-      stop({ silent: false }).catch(() => {});
+      (async () => {
+        try { await exitFullscreen(); } catch (_) {}
+        try { await stop({ silent: false }); } catch (_) {}
+      })();
     } else if (ev?.type === 'toggleFullscreen') {
       if (isFullscreen()) exitFullscreen();
       else enterFullscreen();
@@ -262,7 +263,7 @@ async function bindNative() {
       const alt = (!isHttpDead && !isCodecError && current && !retriedFormat) ? alternateUrl(current.url) : '';
       if (alt) {
         retriedFormat = true;
-        Logger.info('Player', 'Reintentando formato alternativo: ' + alt);
+        Logger.info('Player', 'Reintentando formato alternativo');
         try {
           await play({ ...current, url: alt }, { retry: true });
           return;
@@ -520,7 +521,7 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
 }
 
 export async function play(item, options = {}) {
-  console.log('[EDU-IPTV][PLAYER] play() called', { url: options.url, live: options.live, title: options.title, engine: store.state.settings.engine });
+  console.log('[EDU-IPTV][PLAYER] play() called', { live: options.live, title: options.title, engine: store.state.settings.engine });
   if (!item && !options.url) throw new Error('Contenido no valido');
   const url = options.url || item?.url;
   if (!url) throw new Error('URL no disponible');
@@ -656,6 +657,7 @@ export async function play(item, options = {}) {
       }
     }
     if (info?.hasVlc) {
+      bindDesktop();
       layout = options.layout || null;
       const cssBox = layout ? toCssBox(layout) : null;
       const vlcBox = cssBox

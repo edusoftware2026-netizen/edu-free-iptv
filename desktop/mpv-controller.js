@@ -538,7 +538,7 @@ class MpvController {
     // (vlcTargetUrl ya está enmascarada por el proxy local, sin credenciales).
     console.log('[EDU-IPTV][MPV] About to spawn VLC', {
       vlcPath,
-      vlcArgs: vlcArgs.map((a) => (a === vlcTargetUrl ? a : a.replace(String(url || ''), redactStreamUrl(url)))),
+      vlcArgs: vlcArgs.map((a) => (a === vlcTargetUrl ? redactStreamUrl(a) : a.replace(String(url || ''), redactStreamUrl(url)))),
       originalUrl: redactStreamUrl(url),
     });
 

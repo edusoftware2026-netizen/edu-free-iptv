@@ -268,7 +268,7 @@ async function fetchM3U(profile, onProgress) {
       if (dlTimer) clearInterval(dlTimer);
       if (parseTimer) clearInterval(parseTimer);
       errors.push(err);
-      Logger.warn('M3U', `${label || url}: ${err.message}`);
+      Logger.warn('M3U', `${label || 'Lista M3U'}: ${err.message}`);
       return null;
     } finally {
       if (dlTimer) clearInterval(dlTimer);
