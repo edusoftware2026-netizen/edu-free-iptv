@@ -196,13 +196,18 @@ export function poster(item, { progress = null } = {}) {
 export function channelRow(item, { active = false } = {}) {
   const isFav = store.isFavorite(item);
   const isLocked = isItemLocked(item) && !isSessionUnlocked();
-  return `<button class="channel-row${active ? ' is-active' : ''}${isLocked ? ' is-locked' : ''}" data-focusable data-channel="${escapeAttr(item.id)}" ${isLocked ? 'data-channel-locked="true"' : ''} aria-label="${escapeAttr(item.name)}">
-    <div class="channel-row__logo-box">
-      ${item.icon ? `<img class="channel-row__logo" src="${escapeAttr(item.icon)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.style.visibility='hidden'">` : ''}
-    </div>
-    <span class="channel-row__name">${isLocked ? '🔒 ' : ''}${escapeHtml(item.name)}</span>
-    ${isFav ? `<span class="channel-row__fav-star" title="Favorito">⭐</span>` : ''}
-  </button>`;
+  const favLabel = isFav ? 'Quitar de favoritos' : 'Añadir a favoritos';
+  return `<div class="channel-row-wrap">
+    <button class="channel-row${active ? ' is-active' : ''}${isLocked ? ' is-locked' : ''}" data-focusable data-focus-group="channel" data-channel="${escapeAttr(item.id)}" ${isLocked ? 'data-channel-locked="true"' : ''} aria-label="${escapeAttr(item.name)}">
+      <div class="channel-row__logo-box">
+        ${item.icon ? `<img class="channel-row__logo" src="${escapeAttr(item.icon)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" onerror="this.parentElement.style.visibility='hidden'">` : ''}
+      </div>
+      <span class="channel-row__name">${isLocked ? '🔒 ' : ''}${escapeHtml(item.name)}</span>
+    </button>
+    <button class="channel-row__fav${isFav ? ' is-favorite' : ''}" data-focusable data-focus-group="favorite" data-focus-down-group="channel" data-fav-channel="${escapeAttr(item.id)}" aria-pressed="${isFav ? 'true' : 'false'}" aria-label="${favLabel}: ${escapeAttr(item.name)}" title="${favLabel}">
+      ${icon(isFav ? 'starFilled' : 'star', 'icon icon--sm')}
+    </button>
+  </div>`;
 }
 
 export function searchItem(item) {

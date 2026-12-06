@@ -142,6 +142,7 @@ class FocusManager {
     let bestScore = Infinity;
     const horizontal = direction === 'left' || direction === 'right';
     const sign = direction === 'right' || direction === 'down' ? 1 : -1;
+    const preferredVerticalGroup = !horizontal ? this.current?.dataset?.focusDownGroup : '';
 
     for (let i = 0; i < this.items.length; i++) {
       const el = this.items[i];
@@ -157,7 +158,10 @@ class FocusManager {
         ? Math.max(0, Math.min(r.y + r.h, rect.y + rect.h) - Math.max(r.y, rect.y))
         : Math.max(0, Math.min(r.x + r.w, rect.x + rect.w) - Math.max(r.x, rect.x));
 
-      const score = primary + secondary * 1.7 - overlap * 0.35;
+      let score = primary + secondary * 1.7 - overlap * 0.35;
+      if (preferredVerticalGroup && el.dataset.focusGroup && el.dataset.focusGroup !== preferredVerticalGroup) {
+        score += 10000;
+      }
       if (score < bestScore) {
         bestScore = score;
         best = el;

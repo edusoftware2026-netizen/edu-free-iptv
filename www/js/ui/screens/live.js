@@ -308,9 +308,23 @@ export default {
           const item = this.channelById.get(String(id));
           if (item) {
             const isFav = store.toggleFavorite(item);
+            const label = isFav ? 'Quitar de favoritos' : 'Añadir a favoritos';
             favBtn.classList.toggle('is-favorite', isFav);
             favBtn.innerHTML = icon(isFav ? 'starFilled' : 'star', 'icon icon--sm');
-            favBtn.title = isFav ? 'Quitar de favoritos' : 'Añadir a favoritos';
+            favBtn.title = label;
+            favBtn.setAttribute('aria-pressed', isFav ? 'true' : 'false');
+            favBtn.setAttribute('aria-label', `${label}: ${item.name}`);
+            const favCountEl = this.root.querySelector('#live-fav-count');
+            if (favCountEl) {
+              const favCount = store.favoritesList('live').length;
+              favCountEl.textContent = String(favCount);
+              favCountEl.classList.toggle('hidden', favCount === 0);
+            }
+            if (this.category === '__fav__' && !isFav) {
+              this.renderChannels(true);
+              const first = this.root.querySelector('.channel-row');
+              if (first) Focus.focus(first, { scroll: false });
+            }
             toast(isFav ? `⭐ ${item.name} añadido a favoritos` : 'Canal eliminado de favoritos', 'ok', 1400);
           }
           return;
@@ -427,7 +441,7 @@ export default {
       <button class="cat cat--pinned${this.category === '__fav__' ? ' is-active' : ''}" data-focusable data-category="__fav__">
         <span class="cat__icon">💖</span>
         <span class="cat__name">FAVORITOS</span>
-        ${favCount > 0 ? `<span class="cat__count">${favCount}</span>` : ''}
+        <span class="cat__count${favCount === 0 ? ' hidden' : ''}" id="live-fav-count">${favCount}</span>
       </button>
     `);
 
