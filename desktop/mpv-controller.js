@@ -135,7 +135,7 @@ class MpvController {
       '--keep-open=no',
       '--hwdec=auto-safe',
       ...(isWin ? ['--vo=gpu', '--show-in-taskbar=no', '--no-taskbar-progress'] : []),
-      ...(isMac ? ['--force-window=yes', '--input-vo-keyboard=no'] : []),
+      ...(isMac ? ['--input-vo-keyboard=no'] : []),
       '--no-border',
       '--ontop',
       '--osc=yes',
@@ -156,16 +156,21 @@ class MpvController {
       windowsHide: false,
     });
 
-    this.proc.on('error', (err) => {
+    const mpvProc = this.proc;
+    mpvProc.on('error', (err) => {
       console.error('[EDU-IPTV][MPV] mpv spawn error', { message: err.message, code: err.code, mpvPath });
-      this.cleanupSocket();
-      this.proc = null;
+      if (this.proc === mpvProc) {
+        this.cleanupSocket();
+        this.proc = null;
+      }
     });
 
-    this.proc.on('exit', () => {
-      this.cleanupSocket();
-      this.proc = null;
-      this.onEvent('ended', {});
+    mpvProc.on('exit', () => {
+      if (this.proc === mpvProc) {
+        this.cleanupSocket();
+        this.proc = null;
+        this.onEvent('ended', {});
+      }
     });
 
     await this.connectPipe();
@@ -294,12 +299,18 @@ class MpvController {
 
   async stop() {
     if (this.vlcProc) {
-      try { this.vlcProc.kill('SIGKILL'); } catch (_) {}
+      const vlc = this.vlcProc;
       this.vlcProc = null;
+      try { vlc.kill('SIGKILL'); } catch (_) {}
     }
     if (process.platform === 'darwin') {
-      // macOS: no se usa mpv externo embebido en esta ruta de prueba; limpiar VLC propio sin pkill global.
-      console.log('[EDU-IPTV][MPV] stop(): cleaned own VLC process (no global pkill)');
+      this.cleanupSocket();
+      if (this.proc) {
+        const p = this.proc;
+        this.proc = null;
+        try { p.kill('SIGKILL'); } catch (_) {}
+      }
+      return;
     }
     if (this.socket && !this.socket.destroyed) {
       await this.command(['stop']).catch(() => {});

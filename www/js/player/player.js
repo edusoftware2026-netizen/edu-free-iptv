@@ -100,13 +100,29 @@ function bindDesktop() {
       emit('state', ev.data);
     } else if (ev?.type === 'error') {
       releaseStartLock();
+      macLiveAutoFullscreenPending = false;
       const detail = ev.data?.message || 'Error mpv';
       const url = ev.data?.url || '';
       Logger.error('DesktopPlayer', detail);
-      emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
+      if (window.DesktopBridge?.platform === 'darwin' && current?.mode === 'desktop' && current?.url) {
+        const failed = current;
+        (async () => {
+          try { await exitFullscreen(); } catch (_) {}
+          try { await dp.stop(); } catch (_) {}
+          const info = await dp.getInfo().catch(() => null);
+          if (info?.hasVlc && current === failed) {
+            const box = layout && !layout.fullscreen ? layout : null;
+            const opened = await dp.openVlc(failed.url, failed.title, box, !!failed.live).catch(() => false);
+            if (opened) return;
+          }
+          emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
+        })();
+      } else {
+        emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
+      }
     } else if (ev?.type === 'exitFullscreen') {
       exitFullscreen();
-    } else if (ev?.type === 'vlcEnded') {
+    } else if (ev?.type === 'vlcEnded' || ev?.type === 'ended') {
       macLiveAutoFullscreenPending = false;
       (async () => {
         try { await exitFullscreen(); } catch (_) {}

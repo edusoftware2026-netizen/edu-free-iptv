@@ -108,8 +108,8 @@ mpv = new MpvController((type, data) => {
     if (mainWin.isFullScreen()) mainWin.setFullScreen(false);
     mainWin.focus();
   }
-  if (type === 'vlcEnded' && mainWin && !mainWin.isDestroyed()) {
-    console.log('[EDU-IPTV][MAIN] vlcEnded event received');
+  if ((type === 'vlcEnded' || type === 'ended') && mainWin && !mainWin.isDestroyed()) {
+    console.log('[EDU-IPTV][MAIN] playback ended event received:', type);
     if (mainWin.isFullScreen()) mainWin.setFullScreen(false);
     if (mainWin.isMinimized()) mainWin.restore();
     mainWin.show();
