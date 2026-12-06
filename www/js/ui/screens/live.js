@@ -3,7 +3,7 @@ import { getEpg, loadCatalog, refreshCatalog, streamUrl } from '../../core/catal
 import { mapPool } from '../../core/xtream.js';
 import { navigate } from '../../core/router.js';
 import { Focus } from '../../core/focus.js';
-import { Player } from '../../player/player.js';
+import { Player, DESKTOP_UNAVAILABLE_MESSAGE } from '../../player/player.js';
 import { isParentalEnabled, isCategoryLocked, shouldHideCategory, isItemLocked, shouldHideItem, unlockSession, isSessionUnlocked } from '../../core/parental.js';
 import { channelRow, emptyState, icon, spinner, topbar, toast, showPinModal } from '../dom.js';
 import { debounce, escapeAttr, escapeHtml, fmtTime, normalize, throttle, canCast, isWifiConnected, openCastSettings } from '../../core/util.js';
@@ -101,8 +101,9 @@ export default {
       }
     }));
 
-    this.unsubs.push(Player.on('error', ({ message }) => {
-      this.handleChannelError(message);
+    this.unsubs.push(Player.on('error', ({ message, desktopUnavailable, desktopFallbackPending }) => {
+      if (desktopFallbackPending) return;
+      this.handleChannelError(message, desktopUnavailable);
     }));
     this.unsubs.push(Player.on('stop', () => this.clearActive()));
     this.unsubs.push(Player.on('fullscreen', ({ fullscreen }) => {
@@ -629,8 +630,14 @@ export default {
     });
   },
 
-  handleChannelError(message) {
+  handleChannelError(message, desktopUnavailable = false) {
     if (!this.activeId) return;
+
+    if (desktopUnavailable) {
+      toast(DESKTOP_UNAVAILABLE_MESSAGE, 'error', 3000);
+      this.clearActive();
+      return;
+    }
 
     let friendlyMessage = 'No se pudo reproducir el canal';
     if (message.includes('404') || message.includes('2004')) {
@@ -731,7 +738,8 @@ export default {
       await Player.play(item, { url, live: true, title: item.name, layout: testLayout });
       this.scheduleLayout();
     } catch (err) {
-      this.handleChannelError(err?.message || 'Error al conectar el canal');
+      const isDesktop = window.DesktopBridge?.platform === 'win32' || window.DesktopBridge?.platform === 'darwin';
+      this.handleChannelError(err?.message || 'Error al conectar el canal', isDesktop);
     }
   },
 

@@ -2,7 +2,7 @@ import { store } from '../../core/store.js';
 import { getDetails, streamUrl } from '../../core/catalog.js';
 import { navigate } from '../../core/router.js';
 import { Focus } from '../../core/focus.js';
-import { Player } from '../../player/player.js';
+import { Player, DESKTOP_UNAVAILABLE_MESSAGE } from '../../player/player.js';
 import { isItemLocked, isSessionUnlocked, unlockSession } from '../../core/parental.js';
 import { emptyState, icon, ratingText, spinner, topbar, toast, showPinModal } from '../dom.js';
 import { escapeAttr, escapeHtml, fmtDateShort, fmtDuration, canCast, isWifiConnected, openCastSettings } from '../../core/util.js';
@@ -65,7 +65,11 @@ export default {
     Focus.attach(root, { initial: '.detail__actions [data-focusable]' });
 
     this.unsubs.push(Player.on('progress', (p) => this.onProgress(p)));
-    this.unsubs.push(Player.on('error', ({ message }) => toast(message || 'Error de reproduccion', 'error')));
+    this.unsubs.push(Player.on('error', ({ message, desktopUnavailable, desktopFallbackPending }) => {
+      if (desktopFallbackPending) return;
+      const text = desktopUnavailable ? DESKTOP_UNAVAILABLE_MESSAGE : (message || 'Error de reproduccion');
+      toast(text, 'error');
+    }));
   },
 
   paintLoading() {
@@ -324,7 +328,8 @@ export default {
     }
     const url = streamUrl(this.profile, item);
     if (!url) {
-      toast('Este título no tiene URL de reproducción', 'error');
+      const isDesktop = window.DesktopBridge?.platform === 'win32' || window.DesktopBridge?.platform === 'darwin';
+      toast(isDesktop ? DESKTOP_UNAVAILABLE_MESSAGE : 'Este título no tiene URL de reproducción', 'error');
       return;
     }
     const progress = resume ? store.getProgress(item) : null;
@@ -337,7 +342,8 @@ export default {
       });
       await Player.enterFullscreen();
     } catch (err) {
-      toast(err?.message || 'No se pudo reproducir', 'error');
+      const isDesktop = window.DesktopBridge?.platform === 'win32' || window.DesktopBridge?.platform === 'darwin';
+      toast(isDesktop ? DESKTOP_UNAVAILABLE_MESSAGE : (err?.message || 'No se pudo reproducir'), 'error');
     }
   },
 
@@ -355,7 +361,8 @@ export default {
     }
     const url = streamUrl(this.profile, ep);
     if (!url) {
-      toast('Este episodio no tiene URL de reproducción', 'error');
+      const isDesktop = window.DesktopBridge?.platform === 'win32' || window.DesktopBridge?.platform === 'darwin';
+      toast(isDesktop ? DESKTOP_UNAVAILABLE_MESSAGE : 'Este episodio no tiene URL de reproducción', 'error');
       return;
     }
     const progress = resume ? store.getProgress(ep) : null;
@@ -369,7 +376,8 @@ export default {
       });
       await Player.enterFullscreen();
     } catch (err) {
-      toast(err?.message || 'No se pudo reproducir el episodio', 'error');
+      const isDesktop = window.DesktopBridge?.platform === 'win32' || window.DesktopBridge?.platform === 'darwin';
+      toast(isDesktop ? DESKTOP_UNAVAILABLE_MESSAGE : (err?.message || 'No se pudo reproducir el episodio'), 'error');
     }
   },
 

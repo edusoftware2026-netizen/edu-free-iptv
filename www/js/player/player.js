@@ -29,6 +29,14 @@ let vlcFallbackToken = 0;
 let vlcFallbackCleanup = null;
 let macLoadingEl = null;
 let macLoadingTimer = 0;
+let desktopFallbackPending = false;
+
+export const DESKTOP_UNAVAILABLE_MESSAGE = 'CANAL O VOD...NO DISPONIBLE';
+
+function isDesktopPlatform() {
+  const platform = window.DesktopBridge?.platform;
+  return platform === 'win32' || platform === 'darwin';
+}
 
 function hideMacLoading() {
   clearTimeout(macLoadingTimer);
@@ -64,6 +72,7 @@ function showMacLoading(title = 'Cargando...', subtitle = 'Verificando señal, p
 }
 
 function clearVlcFallback() {
+  desktopFallbackPending = false;
   vlcFallbackToken++;
   if (vlcFallbackTimer) {
     clearTimeout(vlcFallbackTimer);
@@ -153,11 +162,21 @@ function bindDesktop() {
             if (opened) return;
           }
           hideMacLoading();
-          emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
+          emit('error', {
+            message: isDesktopPlatform() ? DESKTOP_UNAVAILABLE_MESSAGE : detail,
+            url,
+            fileError: ev.data?.fileError || '',
+            desktopUnavailable: isDesktopPlatform(),
+          });
         })();
       } else {
         hideMacLoading();
-        emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
+        emit('error', {
+          message: isDesktopPlatform() ? DESKTOP_UNAVAILABLE_MESSAGE : detail,
+          url,
+          fileError: ev.data?.fileError || '',
+          desktopUnavailable: isDesktopPlatform(),
+        });
       }
     } else if (ev?.type === 'exitFullscreen') {
       exitFullscreen();
@@ -522,7 +541,10 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
         emit('error', { message: 'Códec incompatible con el navegador (usa VLC o la app Android)' });
         return;
       }
-      emit('error', { message: 'No se pudo reproducir el canal (Web)' });
+      emit('error', {
+        message: 'No se pudo reproducir el canal (Web)',
+        desktopFallbackPending: window.DesktopBridge?.isDesktop && desktopFallbackPending,
+      });
     });
   } else if (isTs) {
     const mpegts = window.mpegts || await loadScript('vendor/mpegts.min.js', 'mpegts').catch(() => null);
@@ -547,7 +569,10 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
             return;
           }
         }
-        emit('error', { message: 'No se pudo reproducir el canal (TS)' });
+        emit('error', {
+          message: 'No se pudo reproducir el canal (TS)',
+          desktopFallbackPending: window.DesktopBridge?.isDesktop && desktopFallbackPending,
+        });
       });
       mpegtsPlayer.load();
       try { mpegtsPlayer.play(); } catch (_) {}
@@ -572,7 +597,10 @@ async function playWeb({ url, title, live, startPosition = 0, layout: targetLayo
     await video.play();
     emit('state', { playing: true });
   } catch (_) {}
-  video.addEventListener('error', () => emit('error', { message: 'No se pudo reproducir el contenido' }));
+  video.addEventListener('error', () => emit('error', {
+    message: 'No se pudo reproducir el contenido',
+    desktopFallbackPending: window.DesktopBridge?.isDesktop && desktopFallbackPending,
+  }));
 }
 
 export async function play(item, options = {}) {
@@ -715,7 +743,15 @@ export async function play(item, options = {}) {
       } catch (err) {
         Logger.warn('Player', 'mpv desktop fallo, usando web', err?.message || err);
         // Fallback interno->VLC también en macOS: si mpv no arrancó y hay VLC, abrir VLC tras la web.
-        if (!info?.hasVlc) return null;
+        if (!info?.hasVlc) {
+          hideMacLoading();
+          emit('error', {
+            message: DESKTOP_UNAVAILABLE_MESSAGE,
+            url,
+            desktopUnavailable: true,
+          });
+          return current;
+        }
       }
     }
     if (info?.hasVlc) {
@@ -749,8 +785,17 @@ export async function play(item, options = {}) {
         destroyWeb();
         current.mode = 'desktop';
         showMacLoading(`Señal válida · ${title}`, 'Abriendo en VLC, por favor espera...', layout, 1800);
-        await dp.openVlc(url, title, vlcBox, !!live);
-        emit('ready', { mode: 'desktop' });
+        const opened = await dp.openVlc(url, title, vlcBox, !!live).catch(() => false);
+        if (opened) {
+          emit('ready', { mode: 'desktop' });
+          return;
+        }
+        hideMacLoading();
+        emit('error', {
+          message: DESKTOP_UNAVAILABLE_MESSAGE,
+          url,
+          desktopUnavailable: true,
+        });
       };
 
       const onInternalReady = () => {
@@ -776,6 +821,7 @@ export async function play(item, options = {}) {
         web?.video?.removeEventListener('timeupdate', onInternalReady);
       };
 
+      desktopFallbackPending = true;
       await playWeb({ url, title, live, startPosition, layout });
       if (token === vlcFallbackToken && web?.video) {
         web.video.addEventListener('playing', onInternalReady);
