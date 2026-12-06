@@ -171,7 +171,6 @@ async function load(root, { force = false } = {}) {
   const label = root.querySelector('#home-progress-label');
   if (progress) progress.classList.remove('hidden');
 
-  const prevUpdatedAt = store.state.catalogUpdatedAt;
   try {
     const runner = force ? refreshCatalog : loadCatalog;
     await runner(profile, {
@@ -187,10 +186,8 @@ async function load(root, { force = false } = {}) {
     if (bar) bar.style.width = '100%';
     if (pct) pct.textContent = '100%';
     if (label) label.textContent = 'Listo';
-    if (store.state.catalogUpdatedAt === prevUpdatedAt) {
-      paint(root);
-      Focus.attach(root, { initial: '#hero-btn-live' });
-    }
+    paint(root);
+    Focus.attach(root, { initial: '#hero-btn-live' });
   } catch (err) {
     store.setError(err?.message || 'Error cargando catalogo');
     paint(root);
@@ -209,7 +206,18 @@ export default {
     Focus.attach(root, { initial: '#hero-btn-live' });
 
     let lastUpdated = store.state.catalogUpdatedAt;
+    let loadingInProgress = false;
+    const runLoad = async (opts) => {
+      loadingInProgress = true;
+      try {
+        await load(root, opts);
+      } finally {
+        loadingInProgress = false;
+        lastUpdated = store.state.catalogUpdatedAt;
+      }
+    };
     let unsub = store.subscribe((state) => {
+      if (loadingInProgress) return;
       if (state.catalogUpdatedAt && state.catalogUpdatedAt !== lastUpdated) {
         lastUpdated = state.catalogUpdatedAt;
         paint(root);
@@ -221,7 +229,7 @@ export default {
       const retry = event.target.closest('[data-retry]');
       if (retry) {
         event.preventDefault();
-        load(root, { force: true });
+        runLoad({ force: true });
         return;
       }
       const scroll = event.target.closest('[data-scroll]');
@@ -241,13 +249,13 @@ export default {
       if (refresh) {
         event.preventDefault();
         toast('Actualizando catalogo...', 'info');
-        load(root, { force: true });
+        runLoad({ force: true });
       }
     };
     root.addEventListener('click', this._onClick);
 
     if (!store.state.catalogs.live.length || store.state.error) {
-      load(root);
+      runLoad();
     }
 
     this._unsub = unsub;

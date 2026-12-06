@@ -27,6 +27,41 @@ let startLockTimer = 0;
 let vlcFallbackTimer = 0;
 let vlcFallbackToken = 0;
 let vlcFallbackCleanup = null;
+let macLoadingEl = null;
+let macLoadingTimer = 0;
+
+function hideMacLoading() {
+  clearTimeout(macLoadingTimer);
+  macLoadingTimer = 0;
+  if (macLoadingEl) {
+    macLoadingEl.remove();
+    macLoadingEl = null;
+  }
+}
+
+function showMacLoading(title = 'Cargando...', subtitle = 'Verificando señal, por favor espera...', boxLayout = null, autoHideMs = 0) {
+  if (window.DesktopBridge?.platform !== 'darwin') return;
+  hideMacLoading();
+  const el = document.createElement('div');
+  el.id = 'mac-player-loading';
+  const cssBox = !fullscreen ? toCssBox(boxLayout) : null;
+  const posCss = cssBox
+    ? `left:${cssBox.left}px;top:${cssBox.top}px;width:${cssBox.width}px;height:${cssBox.height}px;`
+    : 'inset:0;';
+  el.style.cssText = `position:fixed;${posCss}display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:25;`;
+  el.innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;gap:10px;padding:18px 24px;border-radius:16px;background:rgba(10,12,20,0.88);border:1px solid rgba(56,189,248,0.35);box-shadow:0 12px 32px rgba(0,0,0,0.65);backdrop-filter:blur(10px);max-width:340px;text-align:center;">
+      <span class="spinner" style="width:24px;height:24px;border-width:3px;"></span>
+      <div style="font-size:0.95rem;font-weight:700;color:#fff;">${escapeHtml(title)}</div>
+      <div style="font-size:0.8rem;color:#94a3b8;line-height:1.35;">${escapeHtml(subtitle)}</div>
+    </div>
+  `;
+  document.body.appendChild(el);
+  macLoadingEl = el;
+  if (autoHideMs > 0) {
+    macLoadingTimer = setTimeout(hideMacLoading, autoHideMs);
+  }
+}
 
 function clearVlcFallback() {
   vlcFallbackToken++;
@@ -85,6 +120,7 @@ function bindDesktop() {
     if (ev?.type === 'state') {
       if (ev.data?.playing || ev.data?.state === 'ready' || ev.data?.state === 'ended') {
         releaseStartLock();
+        hideMacLoading();
       }
       if (
         ev.data?.state === 'ready' &&
@@ -112,12 +148,15 @@ function bindDesktop() {
           const info = await dp.getInfo().catch(() => null);
           if (info?.hasVlc && current === failed) {
             const box = layout && !layout.fullscreen ? layout : null;
+            showMacLoading(`Abriendo en VLC · ${failed.title || ''}`, 'Señal válida, iniciando reproductor...', box, 1800);
             const opened = await dp.openVlc(failed.url, failed.title, box, !!failed.live).catch(() => false);
             if (opened) return;
           }
+          hideMacLoading();
           emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
         })();
       } else {
+        hideMacLoading();
         emit('error', { message: detail, url, fileError: ev.data?.fileError || '' });
       }
     } else if (ev?.type === 'exitFullscreen') {
@@ -560,6 +599,13 @@ export async function play(item, options = {}) {
   console.log('[EDU-IPTV][PLAYER] play() parsed', { live, title, startPosition, engine, isDesktop: !!window.DesktopBridge });
 
   emit('analyzing', { item: item || null, url, title, live });
+  if (window.DesktopBridge?.platform === 'darwin') {
+    showMacLoading(
+      live ? `Cargando canal · ${title}` : `Cargando video · ${title}`,
+      'Verificando señal y conectando reproductor, por favor espera...',
+      options.layout || null
+    );
+  }
 
   // 1. Si el usuario configuró explícitamente Reproductor Externo
   if (engine === 'external' && isNativeAvailable()) {
@@ -702,6 +748,7 @@ export async function play(item, options = {}) {
         Logger.info('DesktopPlayer', `Interno no compatible (${reason}), abriendo VLC...`);
         destroyWeb();
         current.mode = 'desktop';
+        showMacLoading(`Señal válida · ${title}`, 'Abriendo en VLC, por favor espera...', layout, 1800);
         await dp.openVlc(url, title, vlcBox, !!live);
         emit('ready', { mode: 'desktop' });
       };
@@ -711,6 +758,7 @@ export async function play(item, options = {}) {
         const t = web?.video?.currentTime || 0;
         if (t > 0.15 || (!web?.video?.paused && web?.video?.readyState >= 3)) {
           clearVlcFallback();
+          hideMacLoading();
         }
       };
 
@@ -790,6 +838,7 @@ export async function play(item, options = {}) {
 
 export async function stop({ silent = false, keepLock = false } = {}) {
   macLiveAutoFullscreenPending = false;
+  hideMacLoading();
   clearVlcFallback();
   if (!keepLock) releaseStartLock();
   stopProgress();
