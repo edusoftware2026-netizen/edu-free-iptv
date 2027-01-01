@@ -1,0 +1,170 @@
+/* ===== Bienvenida (solo primera instalación webOS) =====
+   #app ya aporta el padding y el scroll vertical: esta pantalla es flujo
+   normal dentro de #app y se centra con flex, para que en pantallas cortas
+   el contenido se desplace en lugar de solaparse. */
+
+.screen-welcome{
+  display:flex;
+  flex-direction:column;
+  min-height:100%;
+  box-sizing:border-box;
+}
+
+.welcome-top{
+  flex:0 0 auto;
+  display:flex;align-items:center;justify-content:space-between;
+  gap:24px;
+}
+.welcome-brand{
+  font-size:30px;font-weight:700;letter-spacing:5px;
+  color:var(--text);
+  text-shadow:0 0 24px rgba(0,243,255,0.25);
+}
+.welcome-brand span{color:var(--cyan);}
+
+.welcome-inner{
+  flex:1 0 auto;
+  display:flex;align-items:center;justify-content:center;
+  padding:28px 0;
+}
+
+.welcome-card{
+  width:100%;max-width:1100px;
+  padding:44px 52px 38px;
+  background:var(--panel);
+  border:1px solid var(--border);
+  border-radius:28px;
+  box-shadow:0 30px 80px rgba(0,0,0,0.45);
+}
+
+.welcome-slide{
+  display:flex;flex-direction:column;align-items:center;
+  text-align:center;gap:18px;
+}
+.welcome-badge{
+  width:96px;height:96px;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:30px;
+  background:var(--active-bg);
+  border:2px solid var(--cyan);
+  color:var(--cyan);
+  font-size:44px;font-weight:700;
+  box-shadow:0 0 34px var(--focus-glow);
+}
+.welcome-title{
+  font-size:38px;font-weight:700;line-height:1.2;
+  color:var(--text);
+  margin:0;
+}
+.welcome-text{
+  font-size:22px;line-height:1.5;
+  color:var(--text-dim);
+  max-width:900px;
+  margin:0;
+}
+.welcome-list{
+  list-style:none;
+  display:flex;flex-direction:column;gap:14px;
+  margin:10px 0 0;padding:0;
+}
+.welcome-list li{
+  display:flex;align-items:center;gap:16px;
+  font-size:22px;color:var(--text);
+  text-align:left;
+}
+.welcome-list li i{
+  flex:0 0 auto;
+  width:40px;height:40px;
+  display:flex;align-items:center;justify-content:center;
+  border-radius:50%;
+  background:var(--active-bg);
+  color:var(--cyan);
+  font-style:normal;
+  font-size:22px;
+}
+
+.welcome-dots{
+  display:flex;align-items:center;justify-content:center;
+  gap:12px;
+  margin-top:32px;
+}
+.welcome-dot{
+  width:11px;height:11px;border-radius:50%;
+  background:rgba(255,255,255,0.18);
+}
+.welcome-dot.active{
+  width:36px;border-radius:999px;
+  background:var(--cyan);
+  box-shadow:0 0 14px var(--focus-glow);
+}
+
+.welcome-nav{
+  flex:0 0 auto;
+  display:flex;align-items:center;justify-content:space-between;
+  gap:24px;
+  padding-top:8px;
+}
+.welcome-nav .btn{
+  min-width:250px;
+  text-align:center;
+}
+.welcome-nav .btn.hidden{visibility:hidden;}
+.welcome-skip{padding:14px 28px;font-size:20px;}
+
+/* ===== Escalado para televisores (mismos breakpoints que app.css) ===== */
+@media (max-width:1400px){
+  .welcome-card{max-width:1000px;padding:36px 44px 32px;}
+  .welcome-title{font-size:34px;}
+  .welcome-brand{font-size:26px;letter-spacing:4px;}
+  .welcome-nav .btn{min-width:220px;}
+}
+@media (max-width:900px){
+  .welcome-card{padding:28px 28px 26px;}
+  .welcome-title{font-size:28px;}
+  .welcome-text,.welcome-list li{font-size:19px;}
+  .welcome-badge{width:74px;height:74px;font-size:34px;border-radius:24px;}
+  .welcome-list li i{width:34px;height:34px;font-size:19px;}
+  .welcome-nav .btn{min-width:170px;font-size:18px;}
+  .welcome-brand{font-size:22px;}
+}
+@media (min-width:1200px){
+  .welcome-card{max-width:1500px;padding:48px 64px 40px;}
+  .welcome-title{font-size:54px;}
+  .welcome-text{font-size:30px;max-width:1100px;}
+  .welcome-list li{font-size:30px;}
+  .welcome-list li i{width:52px;height:52px;font-size:28px;}
+  .welcome-badge{width:124px;height:124px;font-size:56px;border-radius:36px;}
+  .welcome-brand{font-size:38px;}
+  .welcome-nav .btn{min-width:320px;font-size:26px;}
+  .welcome-skip{font-size:24px;}
+}
+
+/* ===== Altura corta: todo debe caber sin desplazar la cabecera ===== */
+@media (max-height:820px){
+  .welcome-inner{padding:16px 0;}
+  .welcome-card{padding:32px 40px 28px;}
+  .welcome-badge{width:80px;height:80px;font-size:36px;border-radius:24px;}
+  .welcome-title{font-size:30px;}
+  .welcome-text{font-size:20px;}
+  .welcome-list li{font-size:20px;}
+  .welcome-list li i{width:34px;height:34px;font-size:18px;}
+  .welcome-dots{margin-top:22px;}
+  .welcome-nav{padding-top:4px;}
+  .welcome-nav .btn{min-width:200px;font-size:19px;padding:12px 24px;}
+  .welcome-brand{font-size:24px;}
+}
+@media (max-height:640px){
+  .welcome-inner{padding:10px 0;}
+  .welcome-card{padding:22px 28px 20px;}
+  .welcome-badge{width:62px;height:62px;font-size:28px;border-radius:20px;}
+  .welcome-title{font-size:24px;}
+  .welcome-text{font-size:17px;}
+  .welcome-list{gap:10px;}
+  .welcome-list li{font-size:17px;gap:12px;}
+  .welcome-list li i{width:28px;height:28px;font-size:15px;}
+  .welcome-slide{gap:12px;}
+  .welcome-dots{margin-top:16px;}
+  .welcome-nav .btn{min-width:160px;font-size:17px;padding:10px 20px;}
+  .welcome-brand{font-size:20px;}
+  .welcome-skip{font-size:17px;padding:10px 20px;}
+}

@@ -1,0 +1,19 @@
+{
+    "id": "com.edu.iptvpro",
+    "version": "1.1.0",
+    "vendor": "EDU",
+    "type": "web",
+    "main": "index.html",
+    "title": "EDU-IPTV PRO",
+    "icon": "assets/icon.png",
+    "largeIcon": "assets/largeIcon.png",
+    "splashBackground": "assets/splash.png",
+    "bgColor": "#05050A",
+    "iconColor": "#00F3FF",
+    "disableBackHistoryAPI": true,
+    "handlesRelaunch": true,
+    "requiredPermissions": [
+        "internet"
+    ],
+    "requiredACG": []
+}
