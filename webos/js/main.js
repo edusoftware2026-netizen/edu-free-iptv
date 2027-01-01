@@ -221,7 +221,7 @@
     if (!src) return false;
     resetAutoRefreshForSwitch();
     Store.resetCatalogs();
-    await Store.loadSourceCatalogs(src.id);
+    if (!await Store.loadSourceCatalogs(src.id)) return false;
     const hasAny = CATALOG_KINDS.some(function (meta) { return Store.hasCatalog(meta.kind); });
     if (!options || options.navigate !== false) Router.replace('home');
     if (src.type === 'xtream' && !hasAny && (!options || options.openModalIfEmpty !== false)) {
@@ -284,7 +284,7 @@
 
   async function loadCachedSourceIntoMemory(sourceId) {
     Store.resetCatalogs();
-    await Store.loadSourceCatalogs(sourceId);
+    if (!await Store.loadSourceCatalogs(sourceId)) return false;
     return CATALOG_KINDS.some(function (meta) { return Store.hasCatalog(meta.kind); });
   }
 
@@ -1387,7 +1387,7 @@
     const { source: saved, persisted } = await Store.setActiveSource(source);
     if (!dup && !params.reconnectId) parentalRecommendationSource = saved.id;
     if (dup || params.reconnectId) {
-      await Store.loadSourceCatalogs(saved.id);
+      if (!await Store.loadSourceCatalogs(saved.id)) return saved;
       const hasAny = CATALOG_KINDS.some(function (meta) { return Store.hasCatalog(meta.kind); });
       if (hasAny) {
         Router.replace('home');
@@ -1398,7 +1398,7 @@
     }
     Router.replace('home');
     if (!(params.loadAll && startBackgroundCatalogRefresh(saved))) openCatalogLoadingModal();
-    if (!persisted) toast(I18n.t('source_session_only'), 'info');
+    toast(I18n.t(persisted ? 'playlist_saved' : 'source_session_only'), persisted ? 'success' : 'info');
     return saved;
   }
 
@@ -2199,9 +2199,15 @@
       danger: true,
       returnFocus: returnFocusEl || null,
       onConfirm: async function () {
-        Parental.lockNow();
-        await Store.wipeAll();
-        Router.replace('login');
+        try {
+          await Store.wipeAll();
+          Parental.lockNow();
+          resetAutoRefreshForSwitch();
+          Router.replace('login');
+          toast(I18n.t('wipe_done'), 'success');
+        } catch (_) {
+          toast(I18n.t('wipe_failed'), 'error');
+        }
       }
     });
   }
@@ -2826,20 +2832,15 @@
           danger: true,
           confirmLabel: I18n.t('playlist_delete_action'),
           onConfirm: async function () {
-            const wasActive = !!(Store.getActiveSource() && Store.getActiveSource().id === src.id);
             const result = await Store.removeSource(src.id);
             if (!result || !result.ok) {
               toast(I18n.t('playlist_delete_failed'), 'error');
               return;
             }
-            if (wasActive) {
-              resetAutoRefreshForSwitch();
-              Store.resetCatalogs();
-            }
             if (!Store.getActiveSource()) {
               Store.resetCatalogs();
               Router.replace('login');
-            } else if (wasActive) {
+            } else if (result.replacedActive && Store.getActiveSource().id === result.active.id) {
               if (await switchToSource(result.active.id, { openModalIfEmpty: false })) {
                 if (result.active.type === 'xtream') startBackgroundCatalogRefresh(result.active);
                 else if (result.active.type === 'm3u') refreshCatalog();
@@ -2847,7 +2848,7 @@
             } else {
               Router.replace('sources');
             }
-            toast(I18n.t('source_deleted'), 'success');
+            toast(I18n.t('playlist_deleted_named').replace('{name}', () => sourceDisplayName(src)), 'success');
           }
         });
       });

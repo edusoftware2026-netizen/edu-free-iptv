@@ -12,6 +12,7 @@
   const CONNECTION_KEY = 'source-connection:key';
   const CONNECTION_PREFIX = 'source-connection:v1:';
   let connectionWrites = Promise.resolve();
+  let catalogGeneration = 0;
 
   function queueConnectionWrite(write) {
     const result = connectionWrites.then(write);
@@ -286,6 +287,7 @@
       entry = Object.assign({ addedAt: Date.now() }, src);
       state.sources.push(entry);
     }
+    catalogGeneration++;
     state.activeSource = entry;
     state.activeSourceId = entry.id;
     syncActiveMaps();
@@ -296,6 +298,7 @@
   function activateSource(id) {
     const src = getSourceById(id);
     if (!src) return null;
+    catalogGeneration++;
     state.activeSource = src;
     state.activeSourceId = src.id;
     saveSources();
@@ -312,31 +315,30 @@
     return src;
   }
   async function deleteSourceData(id) {
-    await queueConnectionWrite(() => DB.del('cache', CONNECTION_PREFIX + id)).catch(() => {});
-    const kinds = ['live', 'vod', 'series'];
-    for (let i = 0; i < kinds.length; i++) {
-      const kind = kinds[i];
-      try { await DB.deleteChunks('chunk:' + id + ':' + kind + ':'); } catch (e) {}
-      try { await DB.del('catalogMeta', 'catalog:' + id + ':' + kind); } catch (e) {}
-      try { await DB.del('cache', 'catg:' + id + ':' + kind); } catch (e) {}
-    }
+    await queueConnectionWrite(() => DB.deletePlaylistData(id, CONNECTION_PREFIX + id));
   }
   async function removeSource(id) {
-    const idx = state.sources.findIndex(function (s) { return s.id === id; });
+    if (!getSourceById(id)) return { ok: false, removed: null, active: state.activeSource };
+    try {
+      await deleteSourceData(id);
+    } catch (_) {
+      return { ok: false, removed: null, active: state.activeSource };
+    }
+    const idx = state.sources.findIndex(s => s.id === id);
     if (idx === -1) return { ok: false, removed: null, active: state.activeSource };
     const removed = state.sources.splice(idx, 1)[0];
-    await deleteSourceData(id);
     delete state.favoritesBySource[id];
     delete state.progressBySource[id];
     saveFavorites();
     saveProgress();
     if (state.activeSourceId === id) {
       const next = state.sources[idx] || state.sources[0] || null;
+      resetCatalogs();
       state.activeSource = next;
       state.activeSourceId = next ? next.id : null;
       saveSources();
       syncActiveMaps();
-      return { ok: true, removed: removed, active: next };
+      return { ok: true, removed: removed, active: next, replacedActive: true };
     }
     saveSources();
     syncActiveMaps();
@@ -420,7 +422,7 @@
   async function setSourceCatalog(sourceId, kind, items, categories, options) {
     const list = Array.isArray(items) ? items : [];
     const cats = Array.isArray(categories) ? categories : [];
-    const syncMemory = !options || options.syncMemory !== false;
+    const syncMemory = (!options || options.syncMemory !== false) && state.activeSourceId === sourceId;
     if (syncMemory) {
       state.catalogs[kind] = list;
       state.categories[kind] = cats;
@@ -454,27 +456,31 @@
   }
 
   async function loadSourceCatalogKind(sourceId, kind) {
+    const generation = catalogGeneration;
     const cached = await loadChunkedCatalog(sourceId, kind);
-    state.catalogs[kind] = cached ? cached.items : null;
+    let categories = null;
     try {
       const context = 'catg:' + sourceId + ':' + kind;
       const key = await DB.get('cache', CONNECTION_KEY);
-      const cats = await openCatalog(key, context, await DB.get('cache', context));
-      state.categories[kind] = cats || null;
-    } catch (e) {
-      state.categories[kind] = null;
-    }
+      categories = await openCatalog(key, context, await DB.get('cache', context));
+    } catch (_) {}
+    if (generation !== catalogGeneration || state.activeSourceId !== sourceId) return null;
+    state.catalogs[kind] = cached ? cached.items : null;
+    state.categories[kind] = categories || null;
     return cached;
   }
 
   async function loadSourceCatalogs(sourceId) {
+    const generation = catalogGeneration;
     const kinds = ['live', 'vod', 'series'];
     await Promise.all(kinds.map(function (kind) {
       return loadSourceCatalogKind(sourceId, kind);
     }));
+    return generation === catalogGeneration && state.activeSourceId === sourceId;
   }
 
   function resetCatalogs() {
+    catalogGeneration++;
     state.catalogs = { all: null, live: null, vod: null, series: null };
     state.categories = { live: null, vod: null, series: null };
   }
@@ -524,6 +530,8 @@
 
   // ---------- cleanup ----------
   async function clearSession() {
+    await queueConnectionWrite(() => DB.clearAll());
+    [SOURCES_KEY, SRC_KEY, FAV_KEY, PROG_KEY].forEach(key => localStorage.removeItem(key));
     state.activeSource = null;
     state.sources = [];
     state.activeSourceId = null;
@@ -532,15 +540,11 @@
     state.progressBySource = {};
     state.favorites = {};
     state.progress = {};
-    // Borra credenciales sensibles de localStorage al cerrar sesión
-    safeDel(SOURCES_KEY); safeDel(SRC_KEY); safeDel(FAV_KEY); safeDel(PROG_KEY);
-    // Limpia metadatos de fuentes (server/username) pero conserva nombre/id de fuente para compatibilidad
-    try { await queueConnectionWrite(() => DB.clearAll()); } catch (e) {}
   }
 
   async function wipeAll() {
     await clearSession();
-    safeDel(SET_KEY); safeDel(PAR_KEY);
+    [SET_KEY, PAR_KEY].forEach(key => localStorage.removeItem(key));
     state.parental = {
       enabled: false, pinHash: null, pinSalt: null, iterations: 120000,
       unlockUntil: 0, blockedCategories: {}, blockedItems: {}, hidden: {}

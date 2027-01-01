@@ -67,19 +67,39 @@
     });
   }
 
-  async function clearStore(store) {
-    const s = await tx(store, 'readwrite');
-    return new Promise((res, rej) => {
-      const r = s.clear();
-      r.onsuccess = () => res();
-      r.onerror = () => rej(r.error);
+  async function clearAll() {
+    const db = await open();
+    const stores = ['cache', 'catalogChunks', 'catalogMeta'];
+    const transaction = db.transaction(stores, 'readwrite');
+    return new Promise((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error || new Error('IndexedDB cleanup aborted'));
+      stores.forEach(store => transaction.objectStore(store).clear());
     });
   }
 
-  async function clearAll() {
-    try { await clearStore('cache'); } catch (e) {}
-    try { await clearStore('catalogChunks'); } catch (e) {}
-    try { await clearStore('catalogMeta'); } catch (e) {}
+  async function deletePlaylistData(id, connectionKey) {
+    const db = await open();
+    const transaction = db.transaction(['cache', 'catalogChunks', 'catalogMeta'], 'readwrite');
+    return new Promise((resolve, reject) => {
+      transaction.oncomplete = () => resolve();
+      transaction.onabort = () => reject(transaction.error || new Error('IndexedDB cleanup aborted'));
+      const cache = transaction.objectStore('cache');
+      const meta = transaction.objectStore('catalogMeta');
+      cache.delete(connectionKey);
+      ['live', 'vod', 'series'].forEach(kind => {
+        cache.delete('catg:' + id + ':' + kind);
+        meta.delete('catalog:' + id + ':' + kind);
+      });
+      const prefix = 'chunk:' + id + ':';
+      const request = transaction.objectStore('catalogChunks').openCursor(prefixRange(prefix) || undefined);
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) return;
+        if (String(cursor.key).indexOf(prefix) === 0) cursor.delete();
+        cursor.continue();
+      };
+    });
   }
 
   async function putChunk(key, chunk) {
@@ -176,5 +196,5 @@
     });
   }
 
-  window.DB = { put, get, del, clearAll, putChunk, getChunks, deleteChunks, replaceChunks, putMeta, getMeta };
+  window.DB = { put, get, del, clearAll, deletePlaylistData, putChunk, getChunks, deleteChunks, replaceChunks, putMeta, getMeta };
 })();
